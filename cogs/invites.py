@@ -40,7 +40,6 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from utils import storage
-from utils.contest_i18n import t as _t
 from utils.perms import bot_access
 
 # cont mai nou de atatea zile = considerat "fals" (anti-trisare)
@@ -83,15 +82,6 @@ class Invites(commands.Cog):
             }
             for inv in invite_list
         }
-
-    @staticmethod
-    def _find_used(before, after_list):
-        """Gaseste invitatia folosita comparand folosirile fata de 'before'.
-        Returneaza invitatia DOAR daca EXACT un cod a crescut. Daca niciunul sau
-        mai multe au crescut (intrari simultane, ori cache gol dupa restart), lasam
-        'necunoscut' — mai bine necreditat decat creditat gresit la concurs."""
-        increased = [inv for inv in after_list if (inv.uses or 0) > before.get(inv.code, 0)]
-        return increased[0] if len(increased) == 1 else None
 
     def _lock_for(self, gid: int) -> "asyncio.Lock":
         lock = self._join_locks.get(gid)
@@ -200,23 +190,15 @@ class Invites(commands.Cog):
         # numarului de folosiri cand intra multi oameni deodata (ex. la concurs)
         async with self._lock_for(guild.id):
             try:
-                # copie a snapshot-ului dinainte (il vom suprascrie mai jos)
-                before = dict(self.invite_cache.get(guild.id, {}))
-                owners_before = dict(self.invite_owners.get(guild.id, {}))  # snapshot dinainte
+                before = self.invite_cache.get(guild.id, {})
+                owners_before = self.invite_owners.get(guild.id, {})  # snapshot dinainte
                 after_list = await guild.invites()
-                used = self._find_used(before, after_list)
-
-                # Discord uneori NU a actualizat inca numarul de folosiri cand
-                # primim evenimentul de intrare -> daca prima incercare n-a gasit
-                # nimic, mai incercam o data dupa o scurta pauza. Intrarile deja
-                # rezolvate NU sunt intarziate (pauza e doar pentru cele care altfel
-                # ar iesi "necunoscut"), asa ca nu incetinim cazul normal.
-                if used is None:
-                    await asyncio.sleep(1.5)
-                    after_list = await guild.invites()
-                    used = self._find_used(before, after_list)
-
                 after = {inv.code: inv for inv in after_list}
+                used = None
+                for code, inv in after.items():
+                    if (inv.uses or 0) > before.get(code, 0):
+                        used = inv
+                        break
                 self.invite_cache[guild.id] = {inv.code: inv.uses or 0 for inv in after_list}
                 self._snapshot_owners(guild.id, after_list)  # snapshot proaspat
 
@@ -292,12 +274,6 @@ class Invites(commands.Cog):
             if str(info["inviter_id"]) == str(member.id):
                 info = {"type": "unknown", "inviter_id": None,
                         "inviter_name": None, "code": info.get("code")}
-            # BOTUL nu poate fi invitator (ex. linkurile de la /sursa creaza sunt
-            # facute de bot). Le tratam ca "sursa", nu ca invitatie personala, ca
-            # sa nu apara botul in clasament / concurs.
-            elif self.bot.user and str(info["inviter_id"]) == str(self.bot.user.id):
-                info = {"type": "source", "inviter_id": None,
-                        "inviter_name": None, "code": info.get("code")}
         if info["type"] == "personal" and info["inviter_id"]:
             inviter_key = str(info["inviter_id"])
             if str(member.id) in credited:
@@ -324,10 +300,6 @@ class Invites(commands.Cog):
         elif info["type"] == "vanity":
             inviter_key = "vanity"
             data["vanity_count"] = data.get("vanity_count", 0) + 1
-        elif info["type"] == "source":
-            # link de sursa (facut de bot) -> nu se crediteaza niciun invitator,
-            # dar pastram codul in istoric ca /sursa cine sa stie cine a intrat
-            inviter_key = "source"
         else:
             inviter_key = "unknown"
 
@@ -350,7 +322,7 @@ class Invites(commands.Cog):
         joined_by = data.get("joined_by", {})
         rec = joined_by.pop(str(member.id), None)
 
-        if rec and rec["inviter"] not in ("vanity", "unknown", "source"):
+        if rec and rec["inviter"] not in ("vanity", "unknown"):
             members = data.get("members", {})
             stats = members.setdefault(rec["inviter"], _empty_stats())
             if rec.get("fake"):
@@ -483,7 +455,7 @@ class Invites(commands.Cog):
             if e.get("fake") or e.get("left"):
                 continue
             inv = e.get("inviter")
-            if not inv or inv in ("vanity", "unknown", "source"):
+            if not inv or inv in ("vanity", "unknown"):
                 continue
             mid = e.get("member")
             if mid in counted:
@@ -775,7 +747,7 @@ class Invites(commands.Cog):
             if e.get("ts", 0) < since_ts:
                 continue
             inv = e.get("inviter")
-            if not inv or inv in ("vanity", "unknown", "source"):
+            if not inv or inv in ("vanity", "unknown"):
                 continue
             mid = e.get("member")
             key = (inv, mid)
@@ -822,10 +794,10 @@ class Invites(commands.Cog):
             parts = [f"<@{u}> (**{n}**)" for u, n in winners]
             win_txt = ", ".join(parts)
         else:
-            win_txt = _t(gid, "dc_nobody")
+            win_txt = "nimeni"
         return discord.Embed(
-            title=_t(gid, "dc_final_title", name=c.get('name', 'Concurs')),
-            description=f"{_t(gid, 'dc_winners', winners=win_txt)}\n\n{self._board_lines(gid, guild, ranked) or _t(gid, 'dc_no_invites')}",
+            title=f"🏆 {c.get('name','Concurs')} · REZULTAT FINAL",
+            description=f"🎉 Castigator(i): {win_txt}\n\n{self._board_lines(gid, guild, ranked) or 'Nicio invitatie.'}",
             color=discord.Color.gold())
 
     # ------- bucla care porneste/incheie concursurile programate -------
@@ -871,7 +843,7 @@ class Invites(commands.Cog):
         for h in history:
             inv = h.get("inviter")
             m = str(h.get("member") or "")
-            if not inv or inv in ("vanity", "unknown", "source") or not m:
+            if not inv or inv in ("vanity", "unknown") or not m:
                 continue
             if m in fake_members:
                 continue
@@ -907,7 +879,7 @@ class Invites(commands.Cog):
                 ch = guild.get_channel(int(c["announce_channel_id"])) if c.get("announce_channel_id") else None
                 if ch:
                     try:
-                        await ch.send(_t(guild.id, "dc_started_announce", name=c.get('name')))
+                        await ch.send(f"🏁 Concursul **{c.get('name')}** a inceput! Invitati cat mai multi membri!")
                     except discord.HTTPException:
                         pass
             elif status == "running" and c.get("end_ts") and now >= c["end_ts"]:
@@ -935,10 +907,10 @@ class Invites(commands.Cog):
             return
         ranked = self._contest_board(guild.id)
         embed = discord.Embed(
-            title=_t(guild.id, "dc_live_title", name=c.get('name', 'Concurs')),
-            description=self._board_lines(guild.id, guild, ranked) or _t(guild.id, "dc_live_empty"),
+            title=f"🏁 {c.get('name','Concurs')} · Clasament live",
+            description=self._board_lines(guild.id, guild, ranked) or "Încă nicio invitație. Fii primul!",
             color=discord.Color(0x8B5CF6))
-        embed.set_footer(text=_t(guild.id, "dc_live_footer"))
+        embed.set_footer(text="Se actualizează automat")
         embed.timestamp = discord.utils.utcnow()
         # editam acelasi mesaj daca exista, altfel postam unul nou
         msg_id = c.get("live_message_id")
@@ -969,7 +941,7 @@ class Invites(commands.Cog):
         import time
         if self._contest(interaction.guild_id).get("status") in ("scheduled", "running"):
             return await interaction.response.send_message(
-                _t(interaction.guild_id, "dc_already_running"), ephemeral=True)
+                "Exista deja un concurs activ/programat. Opreste-l cu `/concurs stop`.", ephemeral=True)
         prev = self._contest(interaction.guild_id)
         storage.set(interaction.guild_id, "contest", {
             "status": "running", "name": nume, "start_ts": time.time(),
@@ -982,19 +954,20 @@ class Invites(commands.Cog):
             "live_message_id": None, "live_last_post": 0,
         })
         await interaction.response.send_message(
-            _t(interaction.guild_id, "dc_started_cmd", name=nume))
+            f"🏁 **{nume}** a inceput! Vezi clasamentul cu `/concurs clasament`.\n"
+            f"💡 Pentru concurs cu durata fixa si anunt automat, foloseste dashboardul.")
 
     @concurs.command(name="clasament", description="Clasamentul concursului curent")
     async def concurs_board(self, interaction: discord.Interaction):
         c = self._contest(interaction.guild_id)
         if c.get("status") not in ("running", "ended"):
             return await interaction.response.send_message(
-                _t(interaction.guild_id, "dc_no_active_board"), ephemeral=True)
+                "Nu e niciun concurs activ. Porneste cu `/concurs start` sau din dashboard.", ephemeral=True)
         ranked = self._contest_board(interaction.guild_id)
         if not ranked:
             return await interaction.response.send_message(
-                _t(interaction.guild_id, "dc_nobody_invited", name=c.get('name')))
-        embed = discord.Embed(title=_t(interaction.guild_id, "dc_board_title", name=c.get('name')),
+                f"🏁 **{c.get('name')}** — inca nu a invitat nimeni.")
+        embed = discord.Embed(title=f"🏁 {c.get('name')} · Clasament",
                               description=self._board_lines(interaction.guild_id, interaction.guild, ranked), color=discord.Color.gold())
         await interaction.response.send_message(embed=embed)
 
@@ -1004,14 +977,14 @@ class Invites(commands.Cog):
         import time
         c = self._contest(interaction.guild_id)
         if c.get("status") not in ("running", "scheduled"):
-            return await interaction.response.send_message(_t(interaction.guild_id, "dc_no_active"), ephemeral=True)
+            return await interaction.response.send_message("Nu e niciun concurs activ.", ephemeral=True)
         ranked = self._contest_board(interaction.guild_id)
         c["status"] = "ended"
         c["end_ts"] = time.time()
         storage.set(interaction.guild_id, "contest", c)
         if not ranked:
             return await interaction.response.send_message(
-                _t(interaction.guild_id, "dc_ended_nobody", name=c.get('name')))
+                f"🏁 **{c.get('name')}** s-a incheiat, dar nu a invitat nimeni. 📭")
         await interaction.response.send_message(embed=self._final_embed(interaction.guild_id, interaction.guild, c, ranked))
 
     @concurs.command(name="status", description="Vezi starea concursului")
@@ -1021,15 +994,15 @@ class Invites(commands.Cog):
         st = c.get("status")
         if st == "scheduled":
             mins = (c.get("start_ts", 0) - time.time()) / 60
-            msg = _t(interaction.guild_id, "dc_status_scheduled", name=c.get('name'), mins=f"{mins:.0f}")
+            msg = f"🕒 **{c.get('name')}** e programat sa inceapa peste **{mins:.0f} minute**."
         elif st == "running":
             if c.get("end_ts"):
                 left = (c["end_ts"] - time.time()) / 3600
-                msg = _t(interaction.guild_id, "dc_status_running_left", name=c.get('name'), hours=f"{left:.1f}")
+                msg = f"🏁 **{c.get('name')}** e activ. Mai sunt **{left:.1f} ore**."
             else:
-                msg = _t(interaction.guild_id, "dc_status_running", name=c.get('name'))
+                msg = f"🏁 **{c.get('name')}** e activ (fara durata fixa)."
         else:
-            return await interaction.response.send_message(_t(interaction.guild_id, "dc_status_none"), ephemeral=True)
+            return await interaction.response.send_message("Niciun concurs activ.", ephemeral=True)
         await interaction.response.send_message(msg, ephemeral=True)
 
 

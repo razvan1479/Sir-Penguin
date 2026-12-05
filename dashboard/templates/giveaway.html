@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% from "_fields.html" import channel_select %}
 {% block title %}Giveaway · {{ meta.get('name','Server') }}{% endblock %}
 
 {% block extra_style %}
@@ -63,7 +62,7 @@
         </div>
         {% if upcoming.mode == 'exact' %}
         <form method="POST" style="margin:0"
-              data-confirm="Anulezi programarea pentru „{{ upcoming.prize }}”? Nu se va mai posta automat la ora setată.">
+              onsubmit="return confirm('Anulezi programarea pentru „{{ upcoming.prize }}”? Nu se va mai posta automat la ora setată.')">
           <input type="hidden" name="action" value="cancel_scheduled">
           <button type="submit" style="background:rgba(244,63,94,.15);color:#fb7185;border:1px solid rgba(244,63,94,.35);border-radius:9px;padding:9px 16px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">🚫 Anulează programarea</button>
         </form>
@@ -94,7 +93,7 @@
             </div>
           </div>
           <form method="POST" style="margin:0"
-                data-confirm="Sigur ștergi giveaway-ul „{{ g.prize }}”? Mesajul de pe Discord va fi șters și nu se mai aleg câștigători.">
+                onsubmit="return confirm('Sigur ștergi giveaway-ul „{{ g.prize }}”? Mesajul de pe Discord va fi șters și nu se mai aleg câștigători.')">
             <input type="hidden" name="action" value="cancel">
             <input type="hidden" name="mid" value="{{ g.mid }}">
             <button type="submit" style="background:rgba(244,63,94,.15);color:#fb7185;border:1px solid rgba(244,63,94,.35);border-radius:9px;padding:9px 16px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">🗑️ Șterge</button>
@@ -146,12 +145,16 @@
   <div class="grid">
     <!-- FORMULAR -->
     <form class="panel" method="POST">
-      <label>Canal (unde se posteaza)</label>
-      {{ channel_select("channel_id", channels, cfg.get('channel_id'), empty_label="— alege canalul —", id="channel_id") }}
-      <p class="hint">Canalul unde se postează giveaway-ul. Alege-l din lista.</p>
+      <label>ID canal (unde se posteaza)</label>
+      <input type="text" name="channel_id" id="channel_id" placeholder="ex: 123456789012345678" value="{{ cfg.get('channel_id','') }}">
+      <p class="hint">Click dreapta pe canal → Copiaza ID canal.</p>
 
       <label>Premiu</label>
       <input type="text" name="prize" id="prize" placeholder="ex: Discord Nitro" value="{{ cfg.get('prize','') }}">
+
+      <label>Descriere (optional)</label>
+      <textarea name="description" id="description" rows="4" placeholder="Scrie aici detalii, ex: premii pe locuri&#10;🥇 Locul 1: 50 lei&#10;🥈 Locul 2: 30 lei&#10;🥉 Locul 3: 20 lei">{{ cfg.get('description','') }}</textarea>
+      <p class="hint">Apare sus în anunț. Perfect pentru mai mulți câștigători: scrii ce câștigă fiecare loc, pe câte rânduri vrei. Lași gol = nu apare nimic.</p>
 
       <label>ID rol necesar (optional)</label>
       <input type="text" name="required_role_id" id="required_role_id" placeholder="gol = poate participa toata lumea" value="{{ cfg.get('required_role_id','') }}">
@@ -295,7 +298,10 @@
     else                           ends = ZILE[$('start_weekday').value] + ' ' + ($('start_time').value || '') +
                                           ' → ' + ZILE[$('end_weekday').value] + ' ' + ($('end_time').value || '');
 
-    let desc = '<strong>Premiu:</strong> ' + prize +
+    let desc = '';
+    const custom = ($('description') ? $('description').value.trim() : '');
+    if (custom) desc += custom.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>') + '<br><br>';
+    desc += '<strong>Premiu:</strong> ' + prize +
       '<br><strong>Castigatori:</strong> ' + win +
       '<br><strong>Se termina:</strong> ' + ends;
     if (role) desc += '<br><strong>Doar pentru:</strong> <span style="color:#c9cdfb">@rolul setat</span>';
@@ -306,7 +312,7 @@
     $('pv-everyone').textContent = role ? '@rolul setat' : '@everyone';
   }
 
-  ['title','prize','winners','duration_minutes','button_label','color','sched_mode',
+  ['title','prize','description','winners','duration_minutes','button_label','color','sched_mode',
    'interval_hours','anchor_time','start_datetime','end_datetime','end_time','start_weekday','start_time',
    'end_weekday','ping_everyone','required_role_id'].forEach(id => {
     const el = $(id); if (!el) return;

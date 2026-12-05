@@ -31,7 +31,6 @@ from flask import (Flask, render_template, request, redirect, url_for,
                    jsonify, session, abort, send_file)
 
 from utils import storage
-from utils import contest_i18n
 
 load_dotenv(os.path.join(ROOT, ".env"))
 
@@ -280,105 +279,6 @@ def _can_manage(user_id, guild_id):
         return asyncio.run_coroutine_threadsafe(_chk(), loop).result(timeout=10)
     except Exception:
         return False
-
-
-def _can_assign_role(user_id, guild_id, role_id):
-    """Poate userul logat sa dea/scoata ACEST rol? (anti-escaladare privilegii)
-    Owner-ul serverului / super-userii: da. Altfel, rolul-tinta trebuie sa fie
-    STRICT sub rolul cel mai inalt al userului — exact ca la comanda slash, ca
-    nimeni sa nu-si dea (sau sa dea altora) un rol de deasupra lui.
-    Returneaza (ok: bool, motiv: str|None). Pe bot offline, refuzam (fail-safe)."""
-    try:
-        import asyncio
-        from utils import botref
-        bot = botref.bot
-        loop = getattr(bot, "loop", None) if bot else None
-        if bot is None or loop is None:
-            return False, "Botul nu e disponibil acum. Încearcă din nou."
-        uid = int(user_id)
-        if _is_super_user(uid):
-            return True, None
-
-        async def _chk():
-            g = bot.get_guild(int(guild_id))
-            if g is None:
-                return False, "Serverul nu e găsit."
-            role = g.get_role(int(role_id)) if role_id else None
-            if role is None:
-                return False, "Rolul selectat nu mai există."
-            m = g.get_member(uid)
-            if m is None:
-                try:
-                    m = await g.fetch_member(uid)
-                except Exception:
-                    return False, "Nu te găsesc pe server."
-            if g.owner_id == uid:
-                return True, None
-            if role >= m.top_role:
-                return False, (f"Rolul „{role.name}” e la fel de sus sau mai sus "
-                               "decât rolul tău cel mai înalt — nu îl poți atribui.")
-            return True, None
-
-        return asyncio.run_coroutine_threadsafe(_chk(), loop).result(timeout=10)
-    except Exception:
-        return False, "Verificare eșuată. Încearcă din nou."
-
-
-def _send_announcement(guild_id, channel_id, kind, text, embed_data, mention):
-    """Trimite un anunt ACUM pe un canal, prin bot. kind = 'text' sau 'embed'.
-    mention = 'none' | 'everyone' | 'here'. Returneaza (ok, mesaj)."""
-    try:
-        import asyncio
-        from utils import botref
-        from cogs.embeds import build_embed
-        bot = botref.bot
-        loop = getattr(bot, "loop", None) if bot else None
-        if bot is None or loop is None:
-            return False, "Botul nu e disponibil acum. Încearcă din nou."
-
-        async def _do():
-            g = bot.get_guild(int(guild_id))
-            if g is None:
-                return False, "Serverul nu e găsit."
-            ch = g.get_channel(int(channel_id)) if channel_id else None
-            if ch is None:
-                return False, "Canalul selectat nu există."
-            import discord
-            me = g.me
-            perms = ch.permissions_for(me)
-            if not perms.send_messages:
-                return False, f"Nu am voie să scriu în #{ch.name}."
-            if kind == "embed" and not perms.embed_links:
-                return False, f"Nu am voie să trimit embed-uri în #{ch.name} (lipsește „Embed Links”)."
-
-            # continutul textului care insoteste mesajul (si mentiunea)
-            prefix = ""
-            allowed = discord.AllowedMentions.none()
-            if mention == "everyone":
-                prefix = "@everyone"
-                allowed = discord.AllowedMentions(everyone=True)
-            elif mention == "here":
-                prefix = "@here"
-                allowed = discord.AllowedMentions(everyone=True)
-
-            if kind == "embed":
-                emb = build_embed(embed_data, g)
-                content = prefix or None
-                await ch.send(content=content, embed=emb, allowed_mentions=allowed)
-            else:
-                body = (text or "").strip()
-                if prefix:
-                    body = f"{prefix}\n{body}" if body else prefix
-                if not body:
-                    return False, "Mesajul e gol."
-                if len(body) > 2000:
-                    return False, f"Mesajul are {len(body)} caractere (maxim 2000)."
-                await ch.send(content=body, allowed_mentions=allowed)
-            return True, f"Anunț trimis în #{ch.name}."
-
-        return asyncio.run_coroutine_threadsafe(_do(), loop).result(timeout=15)
-    except Exception as e:
-        return False, f"Nu am putut trimite anunțul: {e}"
 
 
 def _remove_timeout(guild_id, user_id):
@@ -846,7 +746,6 @@ def guild_settings(guild_id):
     cfg = storage.get(int(guild_id), "welcome", {})
     meta = storage.get(int(guild_id), "meta", {})
     return render_template("guild.html", guild_id=guild_id, cfg=cfg, meta=meta,
-                           channels=(storage.get(int(guild_id), "channels", {}) or {}).get("texts", []),
                            section="welcome", saved=request.args.get("saved"))
 
 
@@ -886,7 +785,7 @@ def _period_counts(invdata, days):
         if e.get("ts", 0) < cutoff or e.get("fake") or e.get("left"):
             continue
         inv = e.get("inviter")
-        if not inv or inv in ("vanity", "unknown", "source"):
+        if not inv or inv in ("vanity", "unknown"):
             continue
         counts[inv] = counts.get(inv, 0) + 1
     return counts
@@ -949,44 +848,6 @@ def embeds(guild_id):
                            section="embeds", saved=request.args.get("saved"))
 
 
-@app.route("/announce/<guild_id>", methods=["GET", "POST"])
-@guild_required
-def announce(guild_id):
-    gid = int(guild_id)
-    sent = err = None
-    if request.method == "POST":
-        kind = request.form.get("kind", "text")  # 'text' sau 'embed'
-        channel_id = _to_int(request.form.get("channel_id", ""))
-        mention = request.form.get("mention", "none")
-        text = request.form.get("message", "")
-        embed_data = {
-            "title": request.form.get("title", "").strip(),
-            "description": request.form.get("description", "").strip(),
-            "color": request.form.get("color", "#5865f2"),
-            "image": request.form.get("image", "").strip(),
-            "thumbnail": request.form.get("thumbnail", "").strip(),
-            "footer": request.form.get("footer", "").strip(),
-            "author": request.form.get("author", "").strip(),
-        }
-        if not channel_id:
-            err = "Alege un canal."
-        elif kind == "embed" and not (embed_data["title"] or embed_data["description"]
-                                      or embed_data["image"]):
-            err = "Embed-ul e gol — pune măcar un titlu sau o descriere."
-        else:
-            ok, msg = _send_announcement(gid, channel_id, kind, text, embed_data, mention)
-            if ok:
-                sent = msg
-            else:
-                err = msg
-
-    channels = storage.get(gid, "channels", {}) or {}
-    return render_template("announce.html", guild_id=guild_id,
-                           channels=channels.get("texts", []),
-                           meta=storage.get(gid, "meta", {}),
-                           section="announce", sent=sent, err=err)
-
-
 def _to_int(v):
     try:
         return int(str(v).strip())
@@ -1043,14 +904,15 @@ def giveaway(guild_id):
         cfg = {
             "channel_id": _to_int(request.form.get("channel_id", "")),
             "prize": request.form.get("prize", "").strip(),
-            "duration_minutes": max(1, _to_int(request.form.get("duration_minutes", "60")) or 60),
-            "winners": max(1, _to_int(request.form.get("winners", "1")) or 1),
+            "description": request.form.get("description", "").strip(),
+            "duration_minutes": _to_int(request.form.get("duration_minutes", "60")) or 60,
+            "winners": _to_int(request.form.get("winners", "1")) or 1,
             "button_label": request.form.get("button_label", "").strip() or "🎉 Particip",
             "title": request.form.get("title", "").strip() or "🎉 GIVEAWAY 🎉",
             "color": request.form.get("color", "#5865f2"),
             "sched_mode": sched_mode,
             # recurent la interval
-            "interval_hours": max(1, _to_int(request.form.get("interval_hours", "24")) or 24),
+            "interval_hours": _to_int(request.form.get("interval_hours", "24")) or 24,
             "anchor_time": request.form.get("anchor_time", "") or "12:00",
             # dată & oră exactă / ora de final (săptămânal)
             "end_date": _end_date,
@@ -1184,7 +1046,6 @@ def giveaway(guild_id):
                            next_post_str=next_post_str,
                            mode=mode,
                            meta=meta,
-                           channels=(storage.get(int(guild_id), "channels", {}) or {}).get("texts", []),
                            section="giveaway", saved=request.args.get("saved"),
                            cancelled=request.args.get("cancelled"),
                            unscheduled=request.args.get("unscheduled"))
@@ -1231,7 +1092,6 @@ def notifications(guild_id):
         return redirect(url_for("notifications", guild_id=guild_id, saved=1))
 
     return render_template("notifications.html", guild_id=guild_id, subs=subs,
-                           channels=(storage.get(int(guild_id), "channels", {}) or {}).get("texts", []),
                            meta=storage.get(int(guild_id), "meta", {}),
                            section="notifications", saved=request.args.get("saved"))
 
@@ -1267,7 +1127,6 @@ def rankup(guild_id):
     roles = storage.get(gid, "roles", {}) or {}
     return render_template("rankup.html", guild_id=guild_id, cfg=cfg,
                            roles=roles.get("list", []),
-                           channels=(storage.get(gid, "channels", {}) or {}).get("texts", []),
                            meta=storage.get(gid, "meta", {}),
                            section="rankup", saved=request.args.get("saved"))
 
@@ -1276,29 +1135,18 @@ def rankup(guild_id):
 @guild_required
 def game(guild_id):
     if request.method == "POST":
-        _mn = _to_int(request.form.get("min", "0"))
-        _mx = _to_int(request.form.get("max", "100"))
-        _mn = 0 if _mn is None else _mn
-        _mx = 100 if _mx is None else _mx
-        # min trebuie sa fie strict mai mic decat max (altfel randint crapa).
-        # Daca sunt inversate/egale, le corectam automat.
-        if _mn > _mx:
-            _mn, _mx = _mx, _mn
-        if _mn == _mx:
-            _mx = _mn + 1
         cfg = {
             "enabled": request.form.get("enabled") == "on",
             "channel_id": _to_int(request.form.get("channel_id", "")),
-            "countdown": max(5, _to_int(request.form.get("countdown", "60")) or 60),
-            "min": _mn,
-            "max": _mx,
+            "countdown": _to_int(request.form.get("countdown", "60")) or 60,
+            "min": _to_int(request.form.get("min", "0")) or 0,
+            "max": _to_int(request.form.get("max", "100")) or 100,
         }
         storage.set(int(guild_id), "game", cfg)
         return redirect(url_for("game", guild_id=guild_id, saved=1))
 
     cfg = storage.get(int(guild_id), "game", {})
     return render_template("game.html", guild_id=guild_id, cfg=cfg,
-                           channels=(storage.get(int(guild_id), "channels", {}) or {}).get("texts", []),
                            meta=storage.get(int(guild_id), "meta", {}),
                            section="game", saved=request.args.get("saved"))
 
@@ -1316,7 +1164,6 @@ def rps(guild_id):
 
     cfg = storage.get(int(guild_id), "rps", {})
     return render_template("rps.html", guild_id=guild_id, cfg=cfg,
-                           channels=(storage.get(int(guild_id), "channels", {}) or {}).get("texts", []),
                            meta=storage.get(int(guild_id), "meta", {}),
                            section="rps", saved=request.args.get("saved"))
 
@@ -1377,29 +1224,17 @@ def cleanup(guild_id):
         if action == "start":
             uid = _to_int(request.form.get("user_id", ""))
             scope = request.form.get("scope", "server")  # "server" sau "channel"
-            if not uid:
-                return redirect(url_for("cleanup", guild_id=guild_id,
-                                        cerr="Scrie ID-ul membrului."))
-            job = {"status": "pending", "user_id": uid, "deleted": 0, "scope": scope}
+            job = {"status": "pending", "user_id": uid, "deleted": 0}
             if scope == "channel":
-                ch = _to_int(request.form.get("channel_id", ""))
-                # SIGURANTA: daca ai ales "doar pe un canal" dar n-ai ales canalul,
-                # NU stergem de pe tot serverul din greseala — anulam cu mesaj.
-                if not ch:
-                    return redirect(url_for("cleanup", guild_id=guild_id,
-                                            cerr="Ai ales „doar pe un canal” dar n-ai ales canalul."))
-                job["channel_id"] = ch
+                job["channel_id"] = _to_int(request.form.get("channel_id", ""))
             storage.set(gid, "cleanup_job", job)
         elif action == "auto_add":
             uid = _to_int(request.form.get("user_id", ""))
             if uid:
                 rules = storage.get(gid, "autodelete", {}) or {}
                 if request.form.get("scope", "server") == "channel":
-                    ch = _to_int(request.form.get("channel_id", ""))
-                    if not ch:
-                        return redirect(url_for("cleanup", guild_id=guild_id,
-                                                cerr="Ai ales „doar pe un canal” dar n-ai ales canalul."))
-                    rules[str(uid)] = {"scope": "channel", "channel_id": ch}
+                    rules[str(uid)] = {"scope": "channel",
+                                       "channel_id": _to_int(request.form.get("channel_id", ""))}
                 else:
                     rules[str(uid)] = {"scope": "server"}
                 storage.set(gid, "autodelete", rules)
@@ -1418,7 +1253,7 @@ def cleanup(guild_id):
                            job=storage.get(gid, "cleanup_job", None),
                            autodelete=storage.get(gid, "autodelete", {}) or {},
                            meta=storage.get(gid, "meta", {}),
-                           section="cleanup", cerr=request.args.get("cerr"))
+                           section="cleanup")
 
 
 import time as _time
@@ -1437,15 +1272,10 @@ def massrole(guild_id):
             cond_id = None
             if action in ("give_to", "remove_from"):
                 cond_id = _to_int(request.form.get("condition_role_id", ""))
-            role_id = _to_int(request.form.get("role_id", ""))
-            # ANTI-ESCALADARE: nu lasam userul sa dea/scoata un rol de deasupra lui
-            ok, motiv = _can_assign_role(session["user"]["id"], guild_id, role_id)
-            if not ok:
-                return redirect(url_for("massrole", guild_id=guild_id, err=motiv))
             job = {
                 "id": uuid.uuid4().hex[:8],
                 "action": action,
-                "role_id": role_id,
+                "role_id": _to_int(request.form.get("role_id", "")),
                 "condition_role_id": cond_id,
                 "include_bots": request.form.get("include_bots") == "on",
                 "status": "pending",
@@ -1461,8 +1291,7 @@ def massrole(guild_id):
     return render_template("massrole.html", guild_id=guild_id,
                            roles=roles.get("list", []), job=job,
                            meta=storage.get(int(guild_id), "meta", {}),
-                           section="massrole", sent=request.args.get("sent"),
-                           err=request.args.get("err"))
+                           section="massrole", sent=request.args.get("sent"))
 
 
 @app.route("/contest/<guild_id>", methods=["GET", "POST"])
@@ -1472,14 +1301,7 @@ def contest(guild_id):
     if request.method == "POST":
         action = request.form.get("action")
         c = storage.get(gid, "contest", {}) or {}
-        if action == "lang":
-            # limba concursului (dashboard + mesajele botului pe Discord), per server
-            contest_i18n.set_lang(gid, request.form.get("lang", ""))
-            # fortam actualizarea clasamentului live (editeaza ACELASI mesaj, in limba noua)
-            if c.get("status") == "running":
-                c["live_last_post"] = 0
-                storage.set(gid, "contest", c)
-        elif action == "start" and c.get("status") not in ("scheduled", "running"):
+        if action == "start" and c.get("status") not in ("scheduled", "running"):
             now = _time.time()
             start_delay_h = float(request.form.get("start_delay", "0") or 0)
             dur_days = float(request.form.get("duration_days", "0") or 0)
@@ -1489,7 +1311,7 @@ def contest(guild_id):
             end_ts = (start_ts + dur) if dur > 0 else None
             storage.set(gid, "contest", {
                 "status": "scheduled" if start_ts > now + 5 else "running",
-                "name": request.form.get("name", "").strip() or contest_i18n.t(gid, "default_name"),
+                "name": request.form.get("name", "").strip() or "Concurs invitatii",
                 "start_ts": start_ts,
                 "end_ts": end_ts,
                 "announce_channel_id": _to_int(request.form.get("announce_channel_id", "")),
@@ -1500,49 +1322,6 @@ def contest(guild_id):
                 "board_count": _to_int(request.form.get("board_count", "10")) or 10,
                 "live_message_id": None, "live_last_post": 0,
             })
-        elif action == "edit" and c.get("status") in ("scheduled", "running"):
-            # editare concurs IN DESFASURARE: nume, canal anunt, nr. castigatori, start/sfarsit.
-            # Numaratoarea invitatiilor nu se atinge (depinde doar de start_ts).
-            def _fl(v):
-                try:
-                    return float(str(v).replace(",", ".").strip() or 0)
-                except ValueError:
-                    return 0.0
-            now = _time.time()
-            flash = "flash_saved"
-            new_name = request.form.get("name", "").strip()
-            if new_name:
-                c["name"] = new_name
-            c["announce_channel_id"] = _to_int(request.form.get("announce_channel_id", ""))
-            c["winners_count"] = max(1, _to_int(request.form.get("winners_count", "1")) or 1)
-
-            if c.get("status") == "scheduled":
-                # mutam startul; daca exista final, il mutam la fel (durata ramane aceeasi)
-                shift = _fl(request.form.get("start_adjust", "0")) * 3600
-                if shift:
-                    new_start = c.get("start_ts", now) + shift
-                    if new_start < now:
-                        new_start = now
-                        shift = now - c.get("start_ts", now)
-                    c["start_ts"] = new_start
-                    if c.get("end_ts"):
-                        c["end_ts"] = c["end_ts"] + shift
-
-            if request.form.get("no_limit") == "on":
-                c["end_ts"] = None
-            else:
-                adj = _fl(request.form.get("end_adjust", "0")) * 3600
-                if adj:
-                    base = c.get("end_ts") or max(now, c.get("start_ts", now))
-                    new_end = base + adj
-                    if new_end <= max(now, c.get("start_ts", now)) + 30:
-                        flash = "flash_end_past"
-                    else:
-                        c["end_ts"] = new_end
-            # numele apare in titlul clasamentului live -> il actualizam pe acelasi mesaj
-            c["live_last_post"] = 0
-            storage.set(gid, "contest", c)
-            session["contest_flash"] = flash
         elif action == "live":
             # actualizeaza doar setarile de clasament live (merge si in timpul concursului)
             c["live_enabled"] = request.form.get("live_enabled") == "on"
@@ -1585,13 +1364,11 @@ def contest(guild_id):
             if e.get("ts", 0) < since or e.get("fake") or e.get("left"):
                 continue
             iv = e.get("inviter")
-            if not iv or iv in ("vanity", "unknown", "source"):
+            if not iv or iv in ("vanity", "unknown"):
                 continue
             counts[iv] = counts.get(iv, 0) + 1
-        _excl = {str(x) for x in c.get("excluded", [])}
-        _lim = max(1, min(25, int(c.get("board_count", 10) or 10)))
-        ranked = sorted(((u, n) for u, n in counts.items() if n > 0 and str(u) not in _excl),
-                        key=lambda x: x[1], reverse=True)[:_lim]
+        ranked = sorted(((u, n) for u, n in counts.items() if n > 0),
+                        key=lambda x: x[1], reverse=True)[:10]
         standings = [(resolve_name(gid, u) or f"User {u}", n) for u, n in ranked]
 
     # timp ramas / pana la start, pentru afisare
@@ -1602,23 +1379,7 @@ def contest(guild_id):
         remaining = max(0, c.get("start_ts", 0) - _time.time())
 
     excluded_named = [{"id": x, "name": resolve_name(gid, x)} for x in c.get("excluded", [])]
-    lang = contest_i18n.get_lang(gid)
-    T = contest_i18n.strings(lang)
-
-    def _fmt_ts(ts):
-        if not ts:
-            return None
-        from datetime import datetime as _dt, timezone as _tz
-        try:
-            from zoneinfo import ZoneInfo
-            return _dt.fromtimestamp(ts, ZoneInfo("Europe/Bucharest")).strftime("%d.%m.%Y %H:%M")
-        except Exception:
-            return _dt.fromtimestamp(ts, _tz.utc).strftime("%d.%m.%Y %H:%M UTC")
-    flash_key = session.pop("contest_flash", None)
     return render_template("contest.html", guild_id=guild_id, contest=c,
-                           start_str=_fmt_ts(c.get("start_ts")), end_str=_fmt_ts(c.get("end_ts")),
-                           flash=T.get(flash_key) if flash_key else None,
-                           T=contest_i18n.strings(lang), lang=lang, langs=contest_i18n.LANGS,
                            standings=standings, remaining=remaining,
                            excluded=excluded_named,
                            channels=(storage.get(gid, "channels", {}) or {}).get("texts", []),
@@ -1869,12 +1630,6 @@ def automod_page(guild_id):
         elif action == "add_word":
             w = request.form.get("word", "").strip().lower()
             words = cfg.get("banned_words") or []
-            # verificam ca dupa normalizare raman macar 3 litere/cifre; altfel
-            # cuvantul (ex. "???", "ăă") ar sterge orice mesaj — il refuzam.
-            from cogs.automod import _normalize as _am_norm
-            if w and len(_am_norm(w)) < 3:
-                return redirect(url_for("automod_page", guild_id=guild_id,
-                                        werr="Cuvântul e prea scurt sau format doar din semne/diacritice."))
             if w and w not in words:
                 words.append(w)
                 cfg["banned_words"] = words
@@ -1953,8 +1708,7 @@ def automod_page(guild_id):
                            words=cfg.get("banned_words") or [],
                            timed_out=timed_out,
                            meta=storage.get(gid, "meta", {}),
-                           section="automod", saved=request.args.get("saved"),
-                           werr=request.args.get("werr"))
+                           section="automod", saved=request.args.get("saved"))
 
 
 @app.route("/helperapp/<guild_id>", methods=["GET", "POST"])
@@ -2377,7 +2131,7 @@ def invitelog(guild_id):
             "member_id": mid,
             "inviter": inviter,
             "inviter_name": h.get("inviter_name"),
-            "inviter_total": _total(inviter) if inviter not in ("vanity", "unknown", "source") else None,
+            "inviter_total": _total(inviter) if inviter not in ("vanity", "unknown") else None,
             "code": h.get("code"),
             "ts": h.get("ts"),
             "fake": h.get("fake", False),
@@ -2513,11 +2267,6 @@ def kingdoms(guild_id):
             if len(cfg["options"]) < 5:
                 rid = _to_int(request.form.get("role_id", ""))
                 if rid:
-                    # ANTI-ESCALADARE: nu lasam sa se ofere (tuturor, prin panou) un
-                    # rol de deasupra celui care configureaza
-                    ok, motiv = _can_assign_role(session["user"]["id"], guild_id, rid)
-                    if not ok:
-                        return redirect(url_for("kingdoms", guild_id=guild_id, err=motiv))
                     cfg["options"].append({
                         "label": request.form.get("label", "").strip() or "Regat",
                         "emoji": request.form.get("emoji", "").strip(),
@@ -2539,8 +2288,7 @@ def kingdoms(guild_id):
                            options=cfg.get("options", []), rname=rname,
                            roles=[r for r in roles.get("list", []) if not r.get("default")],
                            meta=storage.get(gid, "meta", {}),
-                           section="kingdoms", saved=request.args.get("saved"),
-                           err=request.args.get("err"))
+                           section="kingdoms", saved=request.args.get("saved"))
 
 
 # Nume "prietenoase" + iconita pentru cog-urile cunoscute. E DOAR o imbunatatire
@@ -2852,29 +2600,6 @@ def servers():
 LICENSE_SERVER_URL = os.getenv("LICENSE_SERVER_URL", "http://127.0.0.1:8100").rstrip("/")
 LICENSE_ADMIN_TOKEN = os.getenv("LICENSE_ADMIN_TOKEN", "")
 
-# Cheile nou create NU se pun in cookie-ul de sesiune (necriptat + limita ~4KB).
-# Le tinem scurt in memoria serverului, legate de un token mic pus in sesiune;
-# se citesc O SINGURA DATA la urmatoarea incarcare a paginii, apoi se sterg.
-_lic_new_keys_store = {}  # token -> (date, expira_la)
-
-
-def _stash_new_keys(data):
-    import secrets as _secrets
-    import time as _t
-    tok = _secrets.token_urlsafe(16)
-    # curatam intrarile expirate (max 5 min)
-    now = _t.time()
-    for k in list(_lic_new_keys_store):
-        if _lic_new_keys_store[k][1] < now:
-            _lic_new_keys_store.pop(k, None)
-    _lic_new_keys_store[tok] = (data, now + 300)
-    return tok
-
-
-def _pop_new_keys(tok):
-    row = _lic_new_keys_store.pop(tok, None) if tok else None
-    return row[0] if row else None
-
 
 def _lic_call(method, path, payload=None, params=None):
     """Apel către serverul de licențe. Întoarce (date, eroare)."""
@@ -2913,7 +2638,7 @@ def licenses_page():
                 "amount": _to_int(f.get("amount")) or 1, "unit": f.get("unit", "zile"),
                 "count": _to_int(f.get("count")) or 1, "note": f.get("note", ""), "actor": actor})
             if data:
-                session["lic_new_keys_tok"] = _stash_new_keys(data)
+                session["lic_new_keys"] = data
         elif action == "delete":
             data, err = _lic_call("POST", "/internal/keys/delete", {"key": f.get("key", ""), "actor": actor})
             if data:
@@ -2964,7 +2689,7 @@ def licenses_page():
     return render_template("licente.html", denied=False, data=data,
                            error=session.pop("lic_error", None) or err,
                            flash=session.pop("lic_flash", None),
-                           new_keys=_pop_new_keys(session.pop("lic_new_keys_tok", None)),
+                           new_keys=session.pop("lic_new_keys", None),
                            filtru=filtru)
 
 
