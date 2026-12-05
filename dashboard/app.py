@@ -1038,6 +1038,8 @@ def giveaway(guild_id):
             "mode_label": _labels.get(_m, _m),
         }
 
+    _ch = storage.get(gid, "channels", {}) or {}
+    _rl = storage.get(gid, "roles", {}) or {}
     return render_template("giveaway.html", guild_id=guild_id,
                            cfg=data.get("config", {}),
                            active_count=len(data.get("active", {})),
@@ -1046,6 +1048,8 @@ def giveaway(guild_id):
                            next_post_str=next_post_str,
                            mode=mode,
                            meta=meta,
+                           text_channels=_ch.get("texts", []),
+                           roles=_rl.get("list", []),
                            section="giveaway", saved=request.args.get("saved"),
                            cancelled=request.args.get("cancelled"),
                            unscheduled=request.args.get("unscheduled"))

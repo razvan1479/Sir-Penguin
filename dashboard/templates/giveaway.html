@@ -7,7 +7,8 @@
     .panel { background:var(--card); border-radius:14px; padding:22px; }
     label { display:block; font-weight:600; margin:18px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
     label:first-of-type { margin-top:0; }
-    input[type=text], input[type=number], input[type=color], input[type=date], input[type=time], input[type=datetime-local], select { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; }
+    input[type=text], input[type=number], input[type=color], input[type=date], input[type=time], input[type=datetime-local], select, textarea { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; box-sizing:border-box; }
+    textarea { resize:vertical; min-height:90px; line-height:1.5; }
     input[type=color]{ height:44px; padding:4px; cursor:pointer; }
     .sfield { display:none; }
     .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -145,9 +146,14 @@
   <div class="grid">
     <!-- FORMULAR -->
     <form class="panel" method="POST">
-      <label>ID canal (unde se posteaza)</label>
-      <input type="text" name="channel_id" id="channel_id" placeholder="ex: 123456789012345678" value="{{ cfg.get('channel_id','') }}">
-      <p class="hint">Click dreapta pe canal → Copiaza ID canal.</p>
+      <label>Canal (unde se postează)</label>
+      <select name="channel_id" id="channel_id">
+        <option value="">— alege canalul —</option>
+        {% for ch in text_channels %}
+        <option value="{{ ch.id }}" {% if cfg.get('channel_id')|string == ch.id|string %}selected{% endif %}>#{{ ch.name }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">Alege canalul din listă — sunt luate direct de pe server.</p>
 
       <label>Premiu</label>
       <input type="text" name="prize" id="prize" placeholder="ex: Discord Nitro" value="{{ cfg.get('prize','') }}">
@@ -156,9 +162,14 @@
       <textarea name="description" id="description" rows="4" placeholder="Scrie aici detalii, ex: premii pe locuri&#10;🥇 Locul 1: 50 lei&#10;🥈 Locul 2: 30 lei&#10;🥉 Locul 3: 20 lei">{{ cfg.get('description','') }}</textarea>
       <p class="hint">Apare sus în anunț. Perfect pentru mai mulți câștigători: scrii ce câștigă fiecare loc, pe câte rânduri vrei. Lași gol = nu apare nimic.</p>
 
-      <label>ID rol necesar (optional)</label>
-      <input type="text" name="required_role_id" id="required_role_id" placeholder="gol = poate participa toata lumea" value="{{ cfg.get('required_role_id','') }}">
-      <p class="hint">Doar membrii cu acest rol pot intra. Setari server → Roluri → click dreapta pe rol → Copiaza ID. Daca e setat, anuntul da ping pe rol in loc de @everyone.</p>
+      <label>Rol necesar (opțional)</label>
+      <select name="required_role_id" id="required_role_id">
+        <option value="">Toată lumea poate participa</option>
+        {% for r in roles %}
+        <option value="{{ r.id }}" {% if cfg.get('required_role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">Alege din listă — rolurile sunt luate direct de pe server. Doar membrii cu acest rol pot intra. Dacă e setat, anunțul dă ping pe rol în loc de @everyone.</p>
 
       {% set mode_sel = cfg.get('sched_mode') or ('interval' if cfg.get('recurring') else 'duration') %}
 
