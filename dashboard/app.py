@@ -2256,6 +2256,82 @@ def metin2(guild_id):
                            cats=request.args.get("cats"))
 
 
+def _m2v2_bot_call(gid, what):
+    """Pune botul (live) să creeze forumul sau un ticket de test pentru v2."""
+    try:
+        import asyncio
+        from utils import botref
+        bot = botref.bot
+        loop = getattr(bot, "loop", None) if bot else None
+        if bot is None or loop is None:
+            return False
+        cog = bot.get_cog("Metin2TicketsV2")
+        if cog is None:
+            return False
+
+        async def _do():
+            guild = bot.get_guild(int(gid))
+            if guild is None:
+                return False
+            if what == "forum":
+                return (await cog.ensure_forum(guild)) is not None
+            if what == "test":
+                from cogs.metin2tickets_v2 import _demo_ticket
+                demo = _demo_ticket(storage.get(int(gid), "m2v2", {}) or {})
+                return (await cog._create_ticket(guild, demo)) is not None
+            return False
+
+        return asyncio.run_coroutine_threadsafe(_do(), loop).result(timeout=20)
+    except Exception:
+        return False
+
+
+@app.route("/metin2v2/<guild_id>", methods=["GET", "POST"])
+@guild_required
+def metin2v2(guild_id):
+    gid = int(guild_id)
+    roles = storage.get(gid, "roles", {}) or {}
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        cfg = storage.get(gid, "m2v2", {}) or {}
+        if action == "create_forum":
+            ok = _m2v2_bot_call(gid, "forum")
+            return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
+        if action == "test_ticket":
+            ok = _m2v2_bot_call(gid, "test")
+            return redirect(url_for("metin2v2", guild_id=guild_id, test=("ok" if ok else "err")))
+        # save
+        cfg["enabled"] = request.form.get("enabled") == "on"
+        cfg["helper_role_id"] = request.form.get("helper_role_id") or None
+        cfg["admin_role_id"] = request.form.get("admin_role_id") or None
+        cfg["footer_text"] = request.form.get("footer_text", "").strip()
+        cfg["anon_name"] = request.form.get("anon_name", "").strip() or "Suport"
+        cfg["game_note"] = request.form.get("game_note") == "on"
+        cfg["log_channel_id"] = request.form.get("log_channel_id") or None
+        # ticketul de test — customizabil
+        cfg["test_ticket"] = {
+            "title": request.form.get("tt_title", "").strip(),
+            "description": request.form.get("tt_description", "").strip(),
+            "character": request.form.get("tt_character", "").strip(),
+            "level": request.form.get("tt_level", "").strip(),
+            "channel": request.form.get("tt_channel", "").strip(),
+            "map": request.form.get("tt_map", "").strip(),
+            "category": request.form.get("tt_category", "").strip() or "Problemă",
+        }
+        cfg.setdefault("next_num", 1)
+        storage.set(gid, "m2v2", cfg)
+        return redirect(url_for("metin2v2", guild_id=guild_id, saved=1))
+
+    cfg = storage.get(gid, "m2v2", {}) or {}
+    _ch = storage.get(gid, "channels", {}) or {}
+    return render_template("metin2v2.html", guild_id=guild_id, cfg=cfg,
+                           roles=[r for r in roles.get("list", []) if not r.get("default")],
+                           text_channels=_ch.get("texts", []),
+                           meta=storage.get(gid, "meta", {}),
+                           section="metin2v2", saved=request.args.get("saved"),
+                           forum=request.args.get("forum"), test=request.args.get("test"))
+
+
 @app.route("/kingdoms/<guild_id>", methods=["GET", "POST"])
 @guild_required
 def kingdoms(guild_id):

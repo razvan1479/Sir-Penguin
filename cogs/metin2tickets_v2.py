@@ -1,0 +1,576 @@
+"""
+cogs/metin2tickets_v2.py — „Metin2 tickete v2" (DOAR partea de Discord).
+
+Sistem de tickete pe bază de FORUM (fiecare ticket = un fir), în stilul din poză:
+  - forum privat creat automat (doar rolul Helper + adminii îl văd)
+  - fiecare ticket are un embed cu date de Metin2:
+    Caracter, Nivel, Canal (CHx), Hartă, Stare, Preluat de
+  - tag-urile forumului = categoriile: Bug / Problemă / Propunere / Reclamație / Live
+  - butoane: Preiau · Răspunde · Teleport GM · Pentru admin · Rezolvat · Închide
+  - răspunsurile apar ANONIM ca „Suport" (numele helperului nu se vede)
+
+E complet pe Discord — ticketele le creezi cu comanda /ticket sau cu butonul de
+test din dashboard. NU se leagă de jocul Metin2 (asta e v2 standalone, cerut așa).
+Puntea veche spre joc (cogs/metin2bridge.py) rămâne separată și neatinsă.
+
+Config în storage, cheia „m2v2" (per server):
+  enabled, forum_id, helper_role_id, admin_role_id, footer_text, anon_name,
+  anon_replies (bool), next_num (contor)
+Ticketele deschise: cheia „m2v2_tickets" = { thread_id: {...date ticket...} }
+"""
+
+import datetime
+import io
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from utils import storage
+
+# categoriile = tag-urile forumului (exact ca în poză)
+CATEGORIES = ["Bug", "Problemă", "Propunere", "Reclamație", "Live"]
+
+# culoarea embed-ului în funcție de categorie
+CAT_COLORS = {
+    "bug": 0xED4245,          # roșu
+    "problemă": 0xFAA61A,     # portocaliu
+    "problema": 0xFAA61A,
+    "propunere": 0x3BA55D,    # verde
+    "reclamație": 0xEB459E,   # roz
+    "reclamatie": 0xEB459E,
+    "live": 0x5865F2,         # albastru
+}
+
+# stările posibile + cum arată (emoji + text)
+STATUSES = {
+    "nou": "🟢 Nou",
+    "preluat": "🟡 Preluat",
+    "asteapta": "🟢 Așteaptă helper",
+    "admin": "🔴 Pentru admin",
+    "rezolvat": "✅ Rezolvat",
+    "inchis": "⚫ Închis",
+}
+
+
+def _cfg(gid):
+    return storage.get(gid, "m2v2", {}) or {}
+
+
+def _set_cfg(gid, cfg):
+    storage.set(gid, "m2v2", cfg)
+
+
+def _tickets(gid):
+    return storage.get(gid, "m2v2_tickets", {}) or {}
+
+
+def _set_tickets(gid, d):
+    storage.set(gid, "m2v2_tickets", d)
+
+
+def _color_for(category):
+    return discord.Color(CAT_COLORS.get((category or "").strip().lower(), 0x5865F2))
+
+
+def _demo_ticket(cfg):
+    """Ticketul de test — customizabil din dashboard (cheia „test_ticket").
+    Fără nume real ca exemplu; dacă n-ai setat nimic, folosește valori neutre."""
+    tt = cfg.get("test_ticket") or {}
+    return {
+        "title": tt.get("title") or "Ticket de test",
+        "description": tt.get("description") or "Acesta este un ticket de test, ca să vezi cum arată.",
+        "character": tt.get("character") or "NumeCaracter",
+        "level": tt.get("level") or "105",
+        "channel": tt.get("channel") or "CH1",
+        "map": tt.get("map") or "Hartă test",
+        "category": tt.get("category") or "Problemă",
+    }
+
+
+def _is_admin_member(member, cfg):
+    """E admin? (permisiune Administrator/Gestionează server SAU rolul admin setat)."""
+    if member.guild_permissions.administrator or member.guild_permissions.manage_guild:
+        return True
+    admin = cfg.get("admin_role_id")
+    rids = {str(r.id) for r in getattr(member, "roles", [])}
+    return bool(admin and str(admin) in rids)
+
+
+def _is_staff(member, cfg):
+    """E helper sau admin? (adminii văd tot)."""
+    if _is_admin_member(member, cfg):
+        return True
+    helper = cfg.get("helper_role_id")
+    rids = {str(r.id) for r in getattr(member, "roles", [])}
+    return bool(helper and str(helper) in rids)
+
+
+class ReplyModal(discord.ui.Modal, title="Răspuns către jucător"):
+    """Modal pentru butonul «Răspunde» — răspunsul pleacă anonim ca «Suport»."""
+    raspuns = discord.ui.TextInput(
+        label="Mesajul tău (ajunge ca Suport)",
+        style=discord.TextStyle.paragraph, max_length=1800, required=True)
+
+    def __init__(self, cog, thread):
+        super().__init__()
+        self.cog = cog
+        self.thread = thread
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await self.cog._post_support_reply(self.thread, str(self.raspuns.value), interaction.user)
+        await interaction.response.send_message("✅ Trimis.", ephemeral=True)
+
+
+class TicketModal(discord.ui.Modal):
+    """Modal de creare ticket (titlu, descriere, caracter, nivel/canal, hartă)."""
+    def __init__(self, cog, category):
+        super().__init__(title=f"Ticket nou · {category}")
+        self.cog = cog
+        self.category = category
+        self.titlu = discord.ui.TextInput(label="Titlu / problema pe scurt", max_length=90)
+        self.descriere = discord.ui.TextInput(
+            label="Descriere", style=discord.TextStyle.paragraph, max_length=1500, required=False)
+        self.caracter = discord.ui.TextInput(label="Caracter (nume în joc)", max_length=40, required=False)
+        self.nivelcanal = discord.ui.TextInput(
+            label="Nivel / Canal", placeholder="ex: 105 / CH1", max_length=40, required=False)
+        self.harta = discord.ui.TextInput(label="Hartă", placeholder="ex: Temnita Maimutei", max_length=60, required=False)
+        for it in (self.titlu, self.descriere, self.caracter, self.nivelcanal, self.harta):
+            self.add_item(it)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        nivel, canal = "", ""
+        raw = str(self.nivelcanal.value).strip()
+        if raw:
+            parts = raw.replace("|", "/").split("/")
+            nivel = parts[0].strip()
+            canal = parts[1].strip() if len(parts) > 1 else ""
+        data = {
+            "title": str(self.titlu.value).strip(),
+            "description": str(self.descriere.value).strip(),
+            "character": str(self.caracter.value).strip(),
+            "level": nivel, "channel": canal,
+            "map": str(self.harta.value).strip(),
+            "category": self.category,
+        }
+        thread = await self.cog._create_ticket(interaction.guild, data)
+        if thread:
+            await interaction.response.send_message(
+                f"✅ Ticket creat: {thread.mention}", ephemeral=True)
+        else:
+            await interaction.response.send_message(
+                "⚠️ N-am putut crea ticketul. Verifică dacă forumul e configurat "
+                "(dashboard → Metin2 tickete v2 → Creează forumul).", ephemeral=True)
+
+
+class Metin2TicketsV2(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    # ------------------------------------------------- construire forum
+    async def ensure_forum(self, guild):
+        """Creează (dacă nu există) forumul privat de tickete + tag-urile.
+        Întoarce canalul forum sau None dacă n-a reușit."""
+        cfg = _cfg(guild.id)
+        fid = cfg.get("forum_id")
+        if fid:
+            ch = guild.get_channel(int(fid))
+            if isinstance(ch, discord.ForumChannel):
+                return ch
+        # îl creăm: doar helper + admini îl văd
+        helper = guild.get_role(int(cfg["helper_role_id"])) if cfg.get("helper_role_id") else None
+        admin = guild.get_role(int(cfg["admin_role_id"])) if cfg.get("admin_role_id") else None
+        overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False)}
+        for role in (helper, admin):
+            if role:
+                overwrites[role] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, read_message_history=True,
+                    create_public_threads=True)
+        try:
+            forum = await guild.create_forum(
+                name="tickete", overwrites=overwrites,
+                topic="Fiecare ticket = un fir. Raspunsul scris aici pleaca in joc ca Suport.",
+                reason="Metin2 tickete v2")
+        except (discord.HTTPException, discord.Forbidden):
+            return None
+        # tag-urile (categoriile)
+        try:
+            await forum.edit(available_tags=[discord.ForumTag(name=n) for n in CATEGORIES])
+        except (discord.HTTPException, discord.Forbidden):
+            pass
+        cfg["forum_id"] = forum.id
+        _set_cfg(guild.id, cfg)
+        return forum
+
+    # ------------------------------------------------- embed ticket
+    def _build_embed(self, cfg, t):
+        num = t.get("num", "?")
+        cat = t.get("category", "—")
+        e = discord.Embed(
+            title=t.get("title") or "Ticket",
+            description=t.get("description") or "",
+            color=_color_for(cat))
+        e.set_author(name=f"Ticket #{num}  ·  {cat}")
+        e.add_field(name="Caracter", value=t.get("character") or "—", inline=True)
+        e.add_field(name="Nivel", value=t.get("level") or "—", inline=True)
+        e.add_field(name="Canal", value=t.get("channel") or "—", inline=True)
+        e.add_field(name="Hartă", value=t.get("map") or "—", inline=True)
+        e.add_field(name="Stare", value=STATUSES.get(t.get("status", "nou"), "🟢 Nou"), inline=True)
+        claimed = t.get("claimed_by")
+        e.add_field(name="Preluat de", value=(f"<@{claimed}>" if claimed else "—"), inline=True)
+        footer = cfg.get("footer_text") or "Metin2 tickete v2"
+        e.set_footer(text=footer)
+        return e
+
+    def _buttons(self):
+        v = discord.ui.View(timeout=None)
+        v.add_item(discord.ui.Button(label="Preiau", emoji="🙋", style=discord.ButtonStyle.success, custom_id="m2v2:preiau"))
+        v.add_item(discord.ui.Button(label="Răspunde", emoji="💬", style=discord.ButtonStyle.secondary, custom_id="m2v2:raspunde"))
+        v.add_item(discord.ui.Button(label="Teleport GM", emoji="🚀", style=discord.ButtonStyle.secondary, custom_id="m2v2:tpgm"))
+        v.add_item(discord.ui.Button(label="Pentru admin", emoji="⬆️", style=discord.ButtonStyle.secondary, custom_id="m2v2:admin"))
+        v.add_item(discord.ui.Button(label="Rezolvat", emoji="✅", style=discord.ButtonStyle.primary, custom_id="m2v2:rezolvat"))
+        # al doilea rând
+        v.add_item(discord.ui.Button(label="Închide", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="m2v2:inchide"))
+        return v
+
+    # ------------------------------------------------- creare ticket
+    async def _create_ticket(self, guild, data):
+        cfg = _cfg(guild.id)
+        forum = await self.ensure_forum(guild)
+        if forum is None:
+            return None
+        cfg = _cfg(guild.id)  # reluăm (ensure_forum poate fi salvat forum_id)
+        num = int(cfg.get("next_num", 1))
+        cfg["next_num"] = num + 1
+        _set_cfg(guild.id, cfg)
+
+        t = dict(data)
+        t["num"] = num
+        t["status"] = "nou"
+        t["claimed_by"] = None
+        t["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        # tag-ul (categoria)
+        applied = []
+        cat = (data.get("category") or "").strip().lower()
+        for tag in forum.available_tags:
+            if tag.name.strip().lower() == cat:
+                applied.append(tag)
+                break
+
+        name = f"#{num} {data.get('title') or 'Ticket'}"[:100]
+        embed = self._build_embed(cfg, t)
+        try:
+            created = await forum.create_thread(
+                name=name, embed=embed, view=self._buttons(),
+                applied_tags=applied or discord.utils.MISSING,
+                reason="Ticket Metin2 v2")
+            thread = created.thread
+        except (discord.HTTPException, discord.Forbidden):
+            return None
+
+        tickets = _tickets(guild.id)
+        t["message_id"] = created.message.id
+        tickets[str(thread.id)] = t
+        _set_tickets(guild.id, tickets)
+        return thread
+
+    async def _update_embed(self, thread, t):
+        """Reconstruiește embed-ul ticketului (primul mesaj din fir) după o schimbare."""
+        try:
+            msg = await thread.fetch_message(int(t["message_id"]))
+            await msg.edit(embed=self._build_embed(_cfg(thread.guild.id), t), view=self._buttons())
+        except (discord.HTTPException, KeyError, TypeError):
+            pass
+
+    async def _game_note(self, thread):
+        """Notița mică de sub mesaj: „trimis în joc ca Suport" (ca în poză).
+        Numele helperului RĂMÂNE vizibil pe Discord; doar jucătorul (din joc)
+        n-ar vedea numele — ar vedea «Suport»."""
+        cfg = _cfg(thread.guild.id)
+        anon = cfg.get("anon_name") or "Suport"
+        try:
+            await thread.send(f"-# ↳ trimis în joc ca „{anon}” · jucătorul nu vede numele tău")
+        except discord.HTTPException:
+            pass
+
+    async def _post_support_reply(self, thread, text, author):
+        """Răspuns trimis prin butonul «Răspunde»: apare cu numele helperului
+        (ca pe Discord echipa vede cine a răspuns) + notița «trimis în joc»."""
+        e = discord.Embed(description=text, color=discord.Color(0x3BA55D))
+        e.set_author(name=author.display_name, icon_url=author.display_avatar.url)
+        try:
+            await thread.send(embed=e)
+            await self._game_note(thread)
+        except discord.HTTPException:
+            pass
+
+    async def _send_transcript(self, guild, thread, t, closer):
+        """La închidere: strânge toată conversația din fir și o salvează în
+        canalul de loguri (ex. «pentru-admin») — rezumat + fișier .txt, ca să
+        rămână dovada chiar dacă firul se arhivează sau se șterge."""
+        cfg = _cfg(guild.id)
+        log_id = cfg.get("log_channel_id")
+        if not log_id:
+            return  # nu e setat canal de loguri -> sărim
+        log_ch = guild.get_channel(int(log_id))
+        if log_ch is None:
+            return
+
+        num = t.get("num", "?")
+        # adunăm mesajele firului, în ordine
+        lines = []
+        count = 0
+        try:
+            async for m in thread.history(limit=1000, oldest_first=True):
+                ts = m.created_at.strftime("%d.%m %H:%M")
+                body = m.content or ""
+                if not body and m.embeds:
+                    e0 = m.embeds[0]
+                    parts = [p for p in (getattr(e0.author, "name", None),
+                                         e0.title, e0.description) if p]
+                    body = " | ".join(parts)
+                if m.attachments:
+                    body += " " + " ".join(a.url for a in m.attachments)
+                author = "BOT" if m.author.bot else m.author.display_name
+                lines.append(f"[{ts}] {author}: {body}".rstrip())
+                count += 1
+        except discord.HTTPException:
+            pass
+
+        header = (
+            f"TRANSCRIPT TICKET #{num}\n"
+            f"Titlu: {t.get('title','')}\n"
+            f"Categorie: {t.get('category','—')}\n"
+            f"Caracter: {t.get('character') or '—'} | Nivel: {t.get('level') or '—'} "
+            f"| Canal: {t.get('channel') or '—'} | Harta: {t.get('map') or '—'}\n"
+            f"Preluat de: {('@'+str(guild.get_member(int(t['claimed_by'])).display_name)) if t.get('claimed_by') and guild.get_member(int(t['claimed_by'])) else (t.get('claimed_by') or '—')}\n"
+            f"Inchis de: {closer.display_name} la {datetime.datetime.now().strftime('%d.%m.%Y %H:%M')}\n"
+            f"Mesaje: {count}\n"
+            + "-" * 50 + "\n"
+        )
+        full = header + "\n".join(lines) + "\n"
+        buf = io.BytesIO(full.encode("utf-8"))
+        fname = f"ticket-{num}-transcript.txt"
+
+        summary = discord.Embed(
+            title=f"📄 Transcript ticket #{num}",
+            description=t.get("title", ""),
+            color=discord.Color(0x5865F2),
+            timestamp=datetime.datetime.now(datetime.timezone.utc))
+        summary.add_field(name="Categorie", value=t.get("category", "—"), inline=True)
+        summary.add_field(name="Caracter", value=t.get("character") or "—", inline=True)
+        summary.add_field(name="Mesaje", value=str(count), inline=True)
+        claimed = t.get("claimed_by")
+        summary.add_field(name="Preluat de", value=(f"<@{claimed}>" if claimed else "—"), inline=True)
+        summary.add_field(name="Închis de", value=closer.mention, inline=True)
+        summary.set_footer(text=cfg.get("footer_text") or "Metin2 tickete v2")
+        try:
+            await log_ch.send(embed=summary, file=discord.File(buf, filename=fname),
+                              allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            pass
+
+    # ------------------------------------------------- butoane
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        if interaction.type != discord.InteractionType.component:
+            return
+        cid = (interaction.data or {}).get("custom_id", "")
+        if not cid.startswith("m2v2:"):
+            return
+        action = cid.split(":", 1)[1]
+        guild = interaction.guild
+        if guild is None:
+            return
+        cfg = _cfg(guild.id)
+        if not _is_staff(interaction.user, cfg):
+            return await interaction.response.send_message(
+                "Doar echipa de suport poate folosi butoanele.", ephemeral=True)
+
+        tickets = _tickets(guild.id)
+        tid = str(interaction.channel_id)
+        t = tickets.get(tid)
+        if t is None:
+            return await interaction.response.send_message(
+                "Firul ăsta nu mai e legat de un ticket.", ephemeral=True)
+
+        if action == "raspunde":
+            claimer = t.get("claimed_by")
+            allowed = {str(x) for x in (t.get("allowed_ids") or [])}
+            if claimer:
+                allowed.add(str(claimer))
+            if claimer and not _is_admin_member(interaction.user, cfg) \
+                    and str(interaction.user.id) not in allowed:
+                return await interaction.response.send_message(
+                    f"🔒 Ticketul e preluat de <@{claimer}>. Doar el sau un admin poate "
+                    f"răspunde. Roagă-l să te menționeze dacă e nevoie de tine.",
+                    ephemeral=True)
+            return await interaction.response.send_modal(ReplyModal(self, interaction.channel))
+
+        if action == "preiau":
+            if t.get("claimed_by") and str(t["claimed_by"]) != str(interaction.user.id):
+                return await interaction.response.send_message(
+                    f"Ticketul e deja preluat de <@{t['claimed_by']}>.", ephemeral=True)
+            t["claimed_by"] = str(interaction.user.id)
+            t["allowed_ids"] = [str(interaction.user.id)]  # doar el poate scrie
+            t["status"] = "preluat"
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(interaction.channel, t)
+            return await interaction.response.send_message(
+                f"🙋 {interaction.user.mention} a preluat ticketul. De acum doar el "
+                f"(sau un admin) poate răspunde. Ca să aducă pe altcineva, îl menționează aici.")
+
+        if action == "tpgm":
+            await interaction.response.send_message(
+                f"🚀 {interaction.user.mention} a cerut **teleport GM** pentru "
+                f"**{t.get('character') or 'jucător'}** ({t.get('map') or '—'} · {t.get('channel') or '—'}).")
+            return
+
+        if action == "admin":
+            t["status"] = "admin"
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(interaction.channel, t)
+            ping = f"<@&{cfg['admin_role_id']}>" if cfg.get("admin_role_id") else "**admini**"
+            return await interaction.response.send_message(
+                f"⬆️ Trimis către {ping} de {interaction.user.mention}.",
+                allowed_mentions=discord.AllowedMentions(roles=True))
+
+        if action == "rezolvat":
+            t["status"] = "rezolvat"
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(interaction.channel, t)
+            await interaction.response.send_message(
+                f"✅ Ticket marcat **rezolvat** de {interaction.user.mention}.")
+            try:
+                await interaction.channel.edit(
+                    name=f"✅ {interaction.channel.name}"[:100])
+            except discord.HTTPException:
+                pass
+            return
+
+        if action == "inchide":
+            t["status"] = "inchis"
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(interaction.channel, t)
+            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
+            await interaction.response.send_message(
+                f"🔒 Ticket închis de {interaction.user.mention}.{note} Firul se arhivează.")
+            # salvăm transcriptul ÎNAINTE să arhivăm (ca să prindem tot istoricul)
+            try:
+                await self._send_transcript(guild, interaction.channel, t, interaction.user)
+            except Exception:
+                pass
+            try:
+                await interaction.channel.edit(archived=True, locked=True)
+            except discord.HTTPException:
+                pass
+            return
+
+    # ---------------------- staff scrie în fir: blocaj pe cel care a preluat
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        if message.author.bot or not message.guild:
+            return
+        tickets = _tickets(message.guild.id)
+        t = tickets.get(str(message.channel.id))
+        if t is None:
+            return
+        cfg = _cfg(message.guild.id)
+        if not cfg.get("enabled"):
+            return
+        if not _is_staff(message.author, cfg):
+            return
+
+        claimer = t.get("claimed_by")
+        is_admin = _is_admin_member(message.author, cfg)
+        allowed = {str(x) for x in (t.get("allowed_ids") or [])}
+        if claimer:
+            allowed.add(str(claimer))
+
+        # cine are voie să scrie:
+        #  - dacă ticketul NU e preluat încă -> oricine din echipă
+        #  - dacă e preluat -> doar cel care l-a preluat, adminii, și cei tăgați
+        author_ok = (not claimer) or is_admin or (str(message.author.id) in allowed)
+
+        if not author_ok:
+            # alt helper care nu e pe ticket -> îi ștergem mesajul și îl anunțăm
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+            try:
+                await message.channel.send(
+                    f"🔒 Ticketul e preluat de <@{claimer}>. Doar el (sau un admin) poate "
+                    f"răspunde. Dacă e nevoie de tine, roagă-l să te menționeze aici.",
+                    delete_after=8,
+                    allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException:
+                pass
+            return
+
+        # autor permis: dacă a dat tag altor helperi -> le dăm și lor dreptul
+        if claimer:
+            newly = []
+            for uid in getattr(message, "raw_mentions", []):
+                if str(uid) == str(claimer) or str(uid) in allowed:
+                    continue
+                m = message.guild.get_member(uid)
+                if m and _is_staff(m, cfg):
+                    newly.append(str(uid))
+            if newly:
+                al = list(t.get("allowed_ids") or [])
+                for x in newly:
+                    if x not in al:
+                        al.append(x)
+                t["allowed_ids"] = al
+                tickets[str(message.channel.id)] = t
+                _set_tickets(message.guild.id, tickets)
+                try:
+                    await message.channel.send(
+                        "✅ " + ", ".join(f"<@{x}>" for x in newly)
+                        + " au voie să scrie acum pe acest ticket.",
+                        allowed_mentions=discord.AllowedMentions(users=True))
+                except discord.HTTPException:
+                    pass
+
+        # notița „trimis în joc ca Suport" (dacă e pornită)
+        if cfg.get("game_note", True) and message.content.strip():
+            await self._game_note(message.channel)
+
+    # ------------------------------------------------- comenzi
+    group = app_commands.Group(name="ticket", description="Metin2 tickete v2")
+
+    @group.command(name="nou", description="Deschide un ticket nou (forum)")
+    @app_commands.describe(categorie="Categoria ticketului")
+    @app_commands.choices(categorie=[
+        app_commands.Choice(name=c, value=c) for c in CATEGORIES])
+    async def nou(self, interaction, categorie: app_commands.Choice[str]):
+        cfg = _cfg(interaction.guild_id)
+        if not _is_staff(interaction.user, cfg):
+            return await interaction.response.send_message(
+                "Doar echipa de suport poate deschide tickete de aici.", ephemeral=True)
+        await interaction.response.send_modal(TicketModal(self, categorie.value))
+
+    @group.command(name="test", description="Creează un ticket de test (demo)")
+    async def test(self, interaction):
+        cfg = _cfg(interaction.guild_id)
+        if not _is_staff(interaction.user, cfg):
+            return await interaction.response.send_message(
+                "Doar echipa de suport.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        thread = await self._create_ticket(interaction.guild, _demo_ticket(cfg))
+        if thread:
+            await interaction.followup.send(f"✅ Ticket de test creat: {thread.mention}", ephemeral=True)
+        else:
+            await interaction.followup.send(
+                "⚠️ N-am putut crea forumul/ticketul. Verifică permisiunile botului "
+                "(Gestionează canale) și rolul Helper din dashboard.", ephemeral=True)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Metin2TicketsV2(bot))

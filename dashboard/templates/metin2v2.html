@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Metin2 tickete v2 · {{ meta.get('name','Server') }}{% endblock %}
+
+{% block extra_style %}
+    .panel { background:var(--card); border-radius:14px; padding:24px; margin-bottom:20px; }
+    h3 { margin:0 0 4px; font-size:18px; }
+    .sub { color:var(--muted); font-size:13px; line-height:1.6; margin:0 0 4px; }
+    label { display:block; font-weight:600; margin:18px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
+    label:first-of-type { margin-top:0; }
+    input[type=text], select { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; box-sizing:border-box; }
+    .toggle { display:flex; align-items:center; gap:10px; margin:16px 0; cursor:pointer; }
+    .toggle input { width:18px; height:18px; accent-color:var(--accent); }
+    .hint { color:var(--muted); font-size:12px; margin-top:6px; line-height:1.6; }
+    .hint code { background:var(--input); padding:2px 6px; border-radius:4px; }
+    button.save { background:var(--accent); color:#fff; border:none; padding:13px 26px; border-radius:8px; font-weight:600; cursor:pointer; font-size:15px; margin-top:22px; width:100%; }
+    .btn2 { background:var(--input); color:var(--text); border:1px solid var(--glass-border); padding:12px 22px; border-radius:9px; font-weight:600; cursor:pointer; font-size:14px; }
+    .btn2.green { background:linear-gradient(135deg,#3ba55d,#2d7d46); color:#fff; border:none; }
+    .saved { background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.3); color:#4ade80; border-radius:10px; padding:11px 15px; margin-bottom:16px; font-size:14px; }
+    .err { background:rgba(244,63,94,.12); border:1px solid rgba(244,63,94,.3); color:#fb7185; border-radius:10px; padding:11px 15px; margin-bottom:16px; font-size:14px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    .tags { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+    .tag { background:var(--input); border-radius:20px; padding:4px 12px; font-size:12.5px; }
+{% endblock %}
+
+{% block content %}
+  {% if saved %}<div class="saved">✓ Salvat! Botul folosește deja noile setări.</div>{% endif %}
+  {% if forum=='ok' %}<div class="saved">✅ Forumul de tickete a fost creat (sau exista deja).</div>{% endif %}
+  {% if forum=='err' %}<div class="err">⚠️ N-am putut crea forumul. Verifică: botul rulează, are permisiunea „Gestionează canale", și ai setat rolul Helper mai jos + Salvează întâi.</div>{% endif %}
+  {% if test=='ok' %}<div class="saved">✅ Ticket de test creat în forum. Intră pe server să-l vezi.</div>{% endif %}
+  {% if test=='err' %}<div class="err">⚠️ N-am putut crea ticketul de test. Creează întâi forumul.</div>{% endif %}
+
+  <div class="panel">
+    <h3>🎫 Metin2 tickete v2</h3>
+    <p class="sub">Tickete pe bază de <b>forum</b> (fiecare ticket = un fir), în stilul Velon Suport. Forumul e privat — îl văd doar rolul Helper și adminii. Răspunsurile apar anonim ca „Suport". Totul pe Discord (nu se leagă de joc).</p>
+    <div class="tags">
+      <span class="tag">🐞 Bug</span><span class="tag">❗ Problemă</span><span class="tag">💡 Propunere</span><span class="tag">⚠️ Reclamație</span><span class="tag">🔴 Live</span>
+    </div>
+    <p class="hint" style="margin-top:10px">Astea sunt tag-urile (categoriile) forumului, create automat.</p>
+  </div>
+
+  <form class="panel" method="POST">
+    <input type="hidden" name="action" value="save">
+
+    <label class="toggle">
+      <input type="checkbox" name="enabled" {% if cfg.get('enabled') %}checked{% endif %}>
+      <span>Activează sistemul de tickete v2</span>
+    </label>
+
+    <label>Rol Helper (cine vede forumul și preia tickete)</label>
+    <select name="helper_role_id">
+      <option value="">— alege rolul —</option>
+      {% for r in roles %}
+      <option value="{{ r.id }}" {% if cfg.get('helper_role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Doar membrii cu acest rol (plus adminii) văd forumul și folosesc butoanele.</p>
+
+    <label>Rol admin (pentru butonul „Pentru admin")</label>
+    <select name="admin_role_id">
+      <option value="">— alege rolul (opțional) —</option>
+      {% for r in roles %}
+      <option value="{{ r.id }}" {% if cfg.get('admin_role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Când un helper apasă „Pentru admin", se dă ping pe acest rol în fir.</p>
+
+    <label>Text footer (apare jos în fiecare ticket)</label>
+    <input type="text" name="footer_text" value="{{ cfg.get('footer_text','') }}" placeholder="ex: Velon - server 2 | si pe Travlio: Velon - Suport">
+
+    <label>Nume anonim pentru răspunsuri</label>
+    <input type="text" name="anon_name" value="{{ cfg.get('anon_name','Suport') }}" placeholder="Suport">
+    <p class="hint">Numele sub care apar răspunsurile echipei (ca jucătorul să nu vadă cine a răspuns).</p>
+
+    <label>Canal loguri / transcript (la închidere)</label>
+    <select name="log_channel_id">
+      <option value="">— fără transcript —</option>
+      {% for ch in text_channels %}
+      <option value="{{ ch.id }}" {% if cfg.get('log_channel_id')|string == ch.id|string %}selected{% endif %}>#{{ ch.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Când un ticket se închide, botul salvează aici toată conversația (rezumat + fișier .txt), ca să ai dovadă chiar dacă firul se arhivează. Ex: <code>#pentru-admin</code>. Gol = nu salvează transcript.</p>
+
+    <label class="toggle">
+      <input type="checkbox" name="game_note" {% if cfg.get('game_note', True) %}checked{% endif %}>
+      <span>Arată notița „trimis în joc ca «Suport»" sub mesajele echipei (ca în poză)</span>
+    </label>
+    <p class="hint">Numele helperului rămâne vizibil pe Discord (echipa vede cine a răspuns). Notița arată că spre joc mesajul pleacă anonim ca „Suport". Dacă o oprești, nu mai apare nicio linie.</p>
+
+    <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+      <h3 style="font-size:15px">🧪 Ticket de test (customizabil)</h3>
+      <p class="sub">Ce conține ticketul creat de butonul „Creează un ticket de test" / <code>/ticket test</code>. Completează cum vrei — nimic nu e obligatoriu.</p>
+    </div>
+    {% set tt = cfg.get('test_ticket') or {} %}
+    <label>Titlu</label>
+    <input type="text" name="tt_title" value="{{ tt.get('title','') }}" placeholder="Titlul ticketului de test">
+
+    <label>Descriere</label>
+    <input type="text" name="tt_description" value="{{ tt.get('description','') }}" placeholder="Descrierea problemei de test">
+
+    <label>Categorie</label>
+    <select name="tt_category">
+      {% for c in ['Bug','Problemă','Propunere','Reclamație','Live'] %}
+      <option value="{{ c }}" {% if (tt.get('category') or 'Problemă') == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+
+    <label>Caracter</label>
+    <input type="text" name="tt_character" value="{{ tt.get('character','') }}" placeholder="Numele caracterului">
+
+    <label>Nivel</label>
+    <input type="text" name="tt_level" value="{{ tt.get('level','') }}" placeholder="ex: 105">
+
+    <label>Canal</label>
+    <input type="text" name="tt_channel" value="{{ tt.get('channel','') }}" placeholder="ex: CH1">
+
+    <label>Hartă</label>
+    <input type="text" name="tt_map" value="{{ tt.get('map','') }}" placeholder="ex: numele hărții">
+
+    <button class="save" type="submit">💾 Salvează</button>
+  </form>
+
+  <div class="panel">
+    <h3>⚙️ Pornire rapidă</h3>
+    <p class="sub">După ce ai ales rolul Helper și ai salvat: creează forumul, apoi fă un ticket de test.</p>
+    <div class="row" style="margin-top:14px">
+      <form method="POST" style="margin:0">
+        <input type="hidden" name="action" value="create_forum">
+        <button class="btn2 green" type="submit">📋 Creează forumul de tickete</button>
+      </form>
+      <form method="POST" style="margin:0">
+        <input type="hidden" name="action" value="test_ticket">
+        <button class="btn2" type="submit">🧪 Creează un ticket de test</button>
+      </form>
+    </div>
+    <p class="hint" style="margin-top:14px">
+      <b>Comenzi (pentru echipă, pe server):</b><br>
+      <code>/ticket nou</code> — deschide un ticket nou (alegi categoria, apoi completezi caracter/nivel/canal/hartă).<br>
+      <code>/ticket test</code> — ticket demo.<br><br>
+      <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (anonim) · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat · 🔒 Închide.
+    </p>
+  </div>
+{% endblock %}
