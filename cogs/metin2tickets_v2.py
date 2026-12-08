@@ -466,21 +466,25 @@ class Metin2TicketsV2(commands.Cog):
         return thread
 
     async def _update_embed(self, thread, t):
-        """Reconstruiește embed-ul ticketului (primul mesaj din fir) + redenumește
-        firul cu emoji-ul de stare, ca lista «FIRE DESCHISE» să arate starea."""
+        """Reconstruiește embed-ul ticketului (primul mesaj din fir)."""
         try:
             msg = await thread.fetch_message(int(t["message_id"]))
             await msg.edit(embed=self._build_embed(_cfg(thread.guild.id), t), view=self._buttons())
         except (discord.HTTPException, KeyError, TypeError):
             pass
-        # redenumim firul (best-effort; Discord limitează redenumirile, deci dacă
-        # pică nu-i bai — starea reală rămâne în embed)
-        try:
-            new_name = _thread_name(t)
-            if thread.name != new_name:
-                await thread.edit(name=new_name)
-        except (discord.HTTPException, AttributeError):
-            pass
+
+    def _rename_later(self, thread, t):
+        """Redenumește firul cu emoji-ul de stare ÎN FUNDAL. Discord limitează
+        redenumirile (~2/10min) și, la limită, așteaptă — de aceea o facem separat,
+        ca să NU blocheze răspunsul la buton (altfel apare «nu a răspuns la timp»)."""
+        async def _do():
+            try:
+                new_name = _thread_name(t)
+                if getattr(thread, "name", None) and thread.name != new_name:
+                    await thread.edit(name=new_name)
+            except (discord.HTTPException, AttributeError):
+                pass
+        asyncio.create_task(_do())
 
     async def _game_note(self, thread):
         """Notița mică de sub mesaj: „trimis în joc ca Suport" (ca în poză).
@@ -630,15 +634,17 @@ class Metin2TicketsV2(commands.Cog):
             if t.get("claimed_by") and str(t["claimed_by"]) != str(interaction.user.id):
                 return await interaction.response.send_message(
                     f"Ticketul e deja preluat de <@{t['claimed_by']}>.", ephemeral=True)
+            # RĂSPUNDEM ÎNTÂI (ca să nu apară «nu a răspuns la timp»)
+            await interaction.response.send_message(
+                f"🙋 {interaction.user.mention} a preluat ticketul. De acum doar el "
+                f"(sau un admin) poate răspunde. Ca să aducă pe altcineva, îl menționează aici.")
             t["claimed_by"] = str(interaction.user.id)
             t["allowed_ids"] = [str(interaction.user.id)]  # doar el poate scrie
             t["status"] = "preluat"
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
-            await interaction.response.send_message(
-                f"🙋 {interaction.user.mention} a preluat ticketul. De acum doar el "
-                f"(sau un admin) poate răspunde. Ca să aducă pe altcineva, îl menționează aici.")
+            self._rename_later(interaction.channel, t)
             await self._game_status(guild, t, "preluat")
             return
 
@@ -652,33 +658,32 @@ class Metin2TicketsV2(commands.Cog):
             return
 
         if action == "admin":
-            t["status"] = "admin"
-            tickets[tid] = t
-            _set_tickets(guild.id, tickets)
-            await self._update_embed(interaction.channel, t)
             ping = f"<@&{cfg['admin_role_id']}>" if cfg.get("admin_role_id") else "**admini**"
             await interaction.response.send_message(
                 f"⬆️ Trimis către {ping} de {interaction.user.mention}.",
                 allowed_mentions=discord.AllowedMentions(roles=True))
+            t["status"] = "admin"
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(interaction.channel, t)
+            self._rename_later(interaction.channel, t)
             await self._game_status(guild, t, "admin")
             return
 
         if action == "rezolvat":
+            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
+            await interaction.response.send_message(
+                f"✅ Ticket **rezolvat** de {interaction.user.mention}.{note} Firul se șterge în 10s.")
             t["status"] = "rezolvat"
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
-            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
-            await interaction.response.send_message(
-                f"✅ Ticket **rezolvat** de {interaction.user.mention}.{note} Firul se șterge în 10s.")
-            # 1) salvăm transcriptul ÎNAINTE să ștergem
+            # salvăm transcriptul ÎNAINTE să ștergem
             try:
                 await self._send_transcript(guild, interaction.channel, t, interaction.user)
             except Exception:
                 pass
-            # 2) anunțăm jocul
             await self._game_status(guild, t, "resolved")
-            # 3) scoatem din evidență + ștergem firul
             tickets2 = _tickets(guild.id)
             tickets2.pop(tid, None)
             _set_tickets(guild.id, tickets2)
@@ -686,19 +691,20 @@ class Metin2TicketsV2(commands.Cog):
             return
 
         if action == "inchide":
+            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
+            await interaction.response.send_message(
+                f"🔒 Ticket închis de {interaction.user.mention}.{note} Firul se arhivează.")
             t["status"] = "inchis"
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
-            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
-            await interaction.response.send_message(
-                f"🔒 Ticket închis de {interaction.user.mention}.{note} Firul se arhivează.")
             # salvăm transcriptul ÎNAINTE să arhivăm (ca să prindem tot istoricul)
             try:
                 await self._send_transcript(guild, interaction.channel, t, interaction.user)
             except Exception:
                 pass
             await self._game_status(guild, t, "closed")
+            self._rename_later(interaction.channel, t)
             try:
                 await interaction.channel.edit(archived=True, locked=True)
             except discord.HTTPException:
