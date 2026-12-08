@@ -117,6 +117,33 @@
     <p class="hint">Numele helperului rămâne vizibil pe Discord (echipa vede cine a răspuns). Notița arată că spre joc mesajul pleacă anonim ca „Suport". Dacă o oprești, nu mai apare nicio linie.</p>
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+      <h3 style="font-size:15px">💝 Donații (acces separat)</h3>
+      <p class="sub">Ticketele cu categoria <b>„Donații"</b> merg într-un forum separat, pe care <b>helperii NU-l văd</b> — doar rolurile alese aici (plus adminii). Așa donațiile rămân private.</p>
+    </div>
+
+    <label>Roluri care văd donațiile (poți alege mai multe)</label>
+    {% if roles %}
+    {% set dids = (cfg.get('donation_role_ids') or [])|map('string')|list %}
+    <div class="picklist">
+      {% for r in roles %}
+      <label class="pl"><input type="checkbox" name="donation_roles" value="{{ r.id }}"
+        {% if r.id|string in dids %}checked{% endif %}>
+        {{ r.name }}</label>
+      {% endfor %}
+    </div>
+    {% else %}<p class="sub">Nu am găsit roluri.</p>{% endif %}
+    <p class="hint">Doar aceste roluri (+ adminii) văd forumul de donații și folosesc butoanele pe ticketele de donații.</p>
+
+    <label>Canal forum pentru donații</label>
+    <select name="donation_forum">
+      <option value="">— botul îl creează automat —</option>
+      {% for ch in forum_channels %}
+      <option value="{{ ch.id }}" {% if cfg.get('donation_forum_id')|string == ch.id|string %}selected{% endif %}>🗂️ {{ ch.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Un al doilea canal de tip Forum, privat pe rolurile de mai sus. Îl creează botul, sau îl faci tu manual și-l alegi aici.</p>
+
+    <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
       <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>
     </div>
@@ -141,6 +168,10 @@
       <form method="POST" style="margin:0">
         <input type="hidden" name="action" value="create_forum">
         <button class="btn2 green" type="submit">📋 Creează forumul de tickete</button>
+      </form>
+      <form method="POST" style="margin:0">
+        <input type="hidden" name="action" value="create_donation_forum">
+        <button class="btn2" type="submit">💝 Creează forumul de donații</button>
       </form>
     </div>
     <p class="hint" style="margin-top:14px">

@@ -2275,6 +2275,8 @@ def _m2v2_bot_call(gid, what):
                 return False
             if what == "forum":
                 return (await cog.ensure_forum(guild)) is not None
+            if what == "donation_forum":
+                return (await cog.ensure_forum(guild, donation=True)) is not None
             return False
 
         return asyncio.run_coroutine_threadsafe(_do(), loop).result(timeout=20)
@@ -2293,6 +2295,9 @@ def metin2v2(guild_id):
         if action == "create_forum":
             ok = _m2v2_bot_call(gid, "forum")
             return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
+        if action == "create_donation_forum":
+            ok = _m2v2_bot_call(gid, "donation_forum")
+            return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
         # save
         cfg["enabled"] = request.form.get("enabled") == "on"
         cfg["helper_role_ids"] = request.form.getlist("helper_roles")  # mai multe roluri
@@ -2308,6 +2313,13 @@ def metin2v2(guild_id):
         cfg["log_channel_id"] = request.form.get("log_channel_id") or None
         cfg["notify_new"] = request.form.get("notify_new") == "on"
         cfg["announce_channel_id"] = request.form.get("announce_channel_id") or None
+        # DONAȚII: forum separat + roluri separate (helperii nu le văd)
+        dfsel = request.form.get("donation_forum")
+        if dfsel:
+            cfg["donation_forum_id"] = dfsel
+        elif request.form.get("donation_forum") == "":
+            cfg["donation_forum_id"] = cfg.get("donation_forum_id")  # păstrăm
+        cfg["donation_role_ids"] = request.form.getlist("donation_roles")
         # legătura cu jocul (același procedeu ca v1)
         cfg["api_base"] = request.form.get("api_base", "").strip()
         token = request.form.get("api_token", "").strip()

@@ -118,6 +118,34 @@ def _is_staff(member, cfg):
     return bool(helpers & rids)
 
 
+# ---- DONAȚII: tickete separate, cu alt acces (helperii nu le văd) ----
+DONATION_CAT = "Donații"
+
+
+def _is_donation(t):
+    """Ticketul e de donații? (după categorie, care începe cu «dona»)."""
+    cat = t.get("category", "") if isinstance(t, dict) else (t or "")
+    return str(cat).strip().lower().startswith("dona")
+
+
+def _donation_ids(cfg):
+    return [str(x) for x in (cfg.get("donation_role_ids") or [])]
+
+
+def _ticket_staff_ids(cfg, t):
+    """Rolurile care au voie pe ACEST ticket: donații -> roluri donații; altfel helperi."""
+    return _donation_ids(cfg) if _is_donation(t) else _helper_ids(cfg)
+
+
+def _is_ticket_staff(member, cfg, t):
+    """E din echipa care are voie pe ACEST ticket (ține cont de donații)?"""
+    if _is_admin_member(member, cfg):
+        return True
+    ids = set(_ticket_staff_ids(cfg, t))
+    rids = {str(r.id) for r in getattr(member, "roles", [])}
+    return bool(ids & rids)
+
+
 class ReplyModal(discord.ui.Modal, title="Răspuns către jucător"):
     """Modal pentru butonul «Răspunde» — răspunsul pleacă anonim ca «Suport»."""
     raspuns = discord.ui.TextInput(
@@ -327,25 +355,31 @@ class Metin2TicketsV2(commands.Cog):
         await self._api_post(cfg, f"/tickets/{t['game_id']}/status", {"status": status})
 
     # ------------------------------------------------- construire forum
-    async def ensure_forum(self, guild):
+    async def ensure_forum(self, guild, donation=False):
         """Creează (dacă nu există) forumul privat de tickete + tag-urile.
+        donation=True -> forumul de DONAȚII (privat pe alte roluri, helperii nu-l văd).
         Întoarce canalul forum sau None dacă n-a reușit."""
         cfg = _cfg(guild.id)
-        fid = cfg.get("forum_id")
+        key = "donation_forum_id" if donation else "forum_id"
+        fid = cfg.get(key)
         if fid:
             ch = guild.get_channel(int(fid))
             if isinstance(ch, discord.ForumChannel):
-                # dacă forumul (făcut manual de tine) n-are niciun tag, îi punem
-                # noi categoriile; dacă ai deja tag-uri, nu le atingem
-                if not ch.available_tags:
+                # forum obișnuit făcut manual fără tag-uri -> îi punem categoriile
+                if not donation and not ch.available_tags:
                     try:
                         await ch.edit(available_tags=[discord.ForumTag(name=n) for n in CATEGORIES])
                     except (discord.HTTPException, discord.Forbidden):
                         pass
                 return ch
-        # îl creăm: doar rolurile de helper + admin îl văd
+        # îl creăm: doar rolurile potrivite + admin îl văd
+        if donation:
+            role_ids = list(_donation_ids(cfg))
+            fname, ftopic = "donatii", "Tickete de donații — acces separat."
+        else:
+            role_ids = list(_helper_ids(cfg))
+            fname, ftopic = "tickete", "Fiecare ticket = un fir. Raspunsul scris aici pleaca in joc ca Suport."
         overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False)}
-        role_ids = list(_helper_ids(cfg))
         if cfg.get("admin_role_id"):
             role_ids.append(str(cfg["admin_role_id"]))
         for rid in role_ids:
@@ -356,17 +390,15 @@ class Metin2TicketsV2(commands.Cog):
                     create_public_threads=True)
         try:
             forum = await guild.create_forum(
-                name="tickete", overwrites=overwrites,
-                topic="Fiecare ticket = un fir. Raspunsul scris aici pleaca in joc ca Suport.",
-                reason="Metin2 tickete v2")
+                name=fname, overwrites=overwrites, topic=ftopic, reason="Metin2 tickete v2")
         except (discord.HTTPException, discord.Forbidden):
             return None
-        # tag-urile (categoriile)
-        try:
-            await forum.edit(available_tags=[discord.ForumTag(name=n) for n in CATEGORIES])
-        except (discord.HTTPException, discord.Forbidden):
-            pass
-        cfg["forum_id"] = forum.id
+        if not donation:
+            try:
+                await forum.edit(available_tags=[discord.ForumTag(name=n) for n in CATEGORIES])
+            except (discord.HTTPException, discord.Forbidden):
+                pass
+        cfg[key] = forum.id
         _set_cfg(guild.id, cfg)
         return forum
 
@@ -404,7 +436,9 @@ class Metin2TicketsV2(commands.Cog):
     # ------------------------------------------------- creare ticket
     async def _create_ticket(self, guild, data):
         cfg = _cfg(guild.id)
-        forum = await self.ensure_forum(guild)
+        # DONAȚII: dacă e ticket de donații -> forumul separat (helperii nu-l văd)
+        is_don = _is_donation(data)
+        forum = await self.ensure_forum(guild, donation=is_don)
         if forum is None:
             return None
         cfg = _cfg(guild.id)  # reluăm (ensure_forum poate fi salvat forum_id)
@@ -418,23 +452,25 @@ class Metin2TicketsV2(commands.Cog):
         t["claimed_by"] = None
         t["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        # tag-ul (categoria)
+        # tag-ul (categoria) — doar la forumul normal (donațiile n-au tag-uri)
         applied = []
-        cat = (data.get("category") or "").strip().lower()
-        for tag in forum.available_tags:
-            if tag.name.strip().lower() == cat:
-                applied.append(tag)
-                break
+        if not is_don:
+            cat = (data.get("category") or "").strip().lower()
+            for tag in forum.available_tags:
+                if tag.name.strip().lower() == cat:
+                    applied.append(tag)
+                    break
 
         name = _thread_name(t)
         embed = self._build_embed(cfg, t)
 
-        # ping la rolurile de helper, ca echipa să ȘTIE că s-a deschis un ticket.
-        # merge și pe roluri ne-mentionabile, dacă botul are permisiunea de a
+        # ping: la donații -> rolurile de donații; altfel -> helperii.
+        # merge și pe roluri ne-mentionabile dacă botul are permisiunea de a
         # menționa roluri (allowed_mentions de mai jos).
         ping = ""
         if cfg.get("notify_new", True):
-            ping = " ".join(f"<@&{rid}>" for rid in _helper_ids(cfg))
+            ping_ids = _donation_ids(cfg) if is_don else _helper_ids(cfg)
+            ping = " ".join(f"<@&{rid}>" for rid in ping_ids)
 
         try:
             created = await forum.create_thread(
@@ -606,16 +642,16 @@ class Metin2TicketsV2(commands.Cog):
         if guild is None:
             return
         cfg = _cfg(guild.id)
-        if not _is_staff(interaction.user, cfg):
-            return await interaction.response.send_message(
-                "Doar echipa de suport poate folosi butoanele.", ephemeral=True)
-
         tickets = _tickets(guild.id)
         tid = str(interaction.channel_id)
         t = tickets.get(tid)
         if t is None:
             return await interaction.response.send_message(
                 "Firul ăsta nu mai e legat de un ticket.", ephemeral=True)
+        # acces în funcție de tip (donațiile -> doar rolurile de donații + admini)
+        if not _is_ticket_staff(interaction.user, cfg, t):
+            return await interaction.response.send_message(
+                "Nu ai acces la acest ticket.", ephemeral=True)
 
         if action == "raspunde":
             claimer = t.get("claimed_by")
@@ -723,7 +759,7 @@ class Metin2TicketsV2(commands.Cog):
         cfg = _cfg(message.guild.id)
         if not cfg.get("enabled"):
             return
-        if not _is_staff(message.author, cfg):
+        if not _is_ticket_staff(message.author, cfg, t):
             return
 
         claimer = t.get("claimed_by")
@@ -794,12 +830,18 @@ class Metin2TicketsV2(commands.Cog):
     @group.command(name="nou", description="Deschide un ticket nou (forum)")
     @app_commands.describe(categorie="Categoria ticketului")
     @app_commands.choices(categorie=[
-        app_commands.Choice(name=c, value=c) for c in CATEGORIES])
+        app_commands.Choice(name=c, value=c) for c in (CATEGORIES + [DONATION_CAT])])
     async def nou(self, interaction, categorie: app_commands.Choice[str]):
         cfg = _cfg(interaction.guild_id)
-        if not _is_staff(interaction.user, cfg):
+        # pt. donații lăsăm doar echipa de donații (sau admini); altfel helperii
+        if _is_donation(categorie.value):
+            ok = _is_admin_member(interaction.user, cfg) or bool(
+                set(_donation_ids(cfg)) & {str(r.id) for r in interaction.user.roles})
+        else:
+            ok = _is_staff(interaction.user, cfg)
+        if not ok:
             return await interaction.response.send_message(
-                "Doar echipa de suport poate deschide tickete de aici.", ephemeral=True)
+                "Nu ai acces să deschizi acest tip de ticket.", ephemeral=True)
         await interaction.response.send_modal(TicketModal(self, categorie.value))
 
 
