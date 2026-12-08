@@ -2295,8 +2295,13 @@ def metin2v2(guild_id):
             return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
         # save
         cfg["enabled"] = request.form.get("enabled") == "on"
-        cfg["helper_role_id"] = request.form.get("helper_role_id") or None
+        cfg["helper_role_ids"] = request.form.getlist("helper_roles")  # mai multe roluri
+        cfg.pop("helper_role_id", None)  # trecem de la un singur rol la listă
         cfg["admin_role_id"] = request.form.get("admin_role_id") or None
+        # forum ales manual (dacă alegi unul, botul îl folosește pe el; gol = îl creează botul)
+        fsel = request.form.get("forum_channel")
+        if fsel:
+            cfg["forum_id"] = fsel
         cfg["footer_text"] = request.form.get("footer_text", "").strip()
         cfg["anon_name"] = request.form.get("anon_name", "").strip() or "Suport"
         cfg["game_note"] = request.form.get("game_note") == "on"
@@ -2316,6 +2321,7 @@ def metin2v2(guild_id):
     return render_template("metin2v2.html", guild_id=guild_id, cfg=cfg,
                            roles=[r for r in roles.get("list", []) if not r.get("default")],
                            text_channels=_ch.get("texts", []),
+                           forum_channels=_ch.get("forums", []),
                            meta=storage.get(gid, "meta", {}),
                            section="metin2v2", saved=request.args.get("saved"),
                            forum=request.args.get("forum"), test=request.args.get("test"))

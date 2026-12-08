@@ -99,13 +99,23 @@ def _is_admin_member(member, cfg):
     return bool(admin and str(admin) in rids)
 
 
+def _helper_ids(cfg):
+    """Rolurile de helper (poți avea mai multe). Acceptă și formatul vechi
+    (un singur rol „helper_role_id") ca să nu se strice nimic la trecere."""
+    ids = list(cfg.get("helper_role_ids") or [])
+    old = cfg.get("helper_role_id")
+    if old and str(old) not in [str(x) for x in ids]:
+        ids.append(old)
+    return [str(x) for x in ids]
+
+
 def _is_staff(member, cfg):
     """E helper sau admin? (adminii văd tot)."""
     if _is_admin_member(member, cfg):
         return True
-    helper = cfg.get("helper_role_id")
+    helpers = set(_helper_ids(cfg))
     rids = {str(r.id) for r in getattr(member, "roles", [])}
-    return bool(helper and str(helper) in rids)
+    return bool(helpers & rids)
 
 
 class ReplyModal(discord.ui.Modal, title="Răspuns către jucător"):
@@ -325,12 +335,21 @@ class Metin2TicketsV2(commands.Cog):
         if fid:
             ch = guild.get_channel(int(fid))
             if isinstance(ch, discord.ForumChannel):
+                # dacă forumul (făcut manual de tine) n-are niciun tag, îi punem
+                # noi categoriile; dacă ai deja tag-uri, nu le atingem
+                if not ch.available_tags:
+                    try:
+                        await ch.edit(available_tags=[discord.ForumTag(name=n) for n in CATEGORIES])
+                    except (discord.HTTPException, discord.Forbidden):
+                        pass
                 return ch
-        # îl creăm: doar helper + admini îl văd
-        helper = guild.get_role(int(cfg["helper_role_id"])) if cfg.get("helper_role_id") else None
-        admin = guild.get_role(int(cfg["admin_role_id"])) if cfg.get("admin_role_id") else None
+        # îl creăm: doar rolurile de helper + admin îl văd
         overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False)}
-        for role in (helper, admin):
+        role_ids = list(_helper_ids(cfg))
+        if cfg.get("admin_role_id"):
+            role_ids.append(str(cfg["admin_role_id"]))
+        for rid in role_ids:
+            role = guild.get_role(int(rid)) if str(rid).isdigit() else None
             if role:
                 overwrites[role] = discord.PermissionOverwrite(
                     view_channel=True, send_messages=True, read_message_history=True,
@@ -455,14 +474,21 @@ class Metin2TicketsV2(commands.Cog):
     async def _post_support_reply(self, thread, text, author):
         """Răspuns trimis prin butonul «Răspunde»: apare cu numele helperului
         (ca pe Discord echipa vede cine a răspuns) + notița «trimis în joc»."""
+        cfg = _cfg(thread.guild.id)
+        tickets = _tickets(thread.guild.id)
+        t = tickets.get(str(thread.id))
         e = discord.Embed(description=text, color=discord.Color(0x3BA55D))
         e.set_author(name=author.display_name, icon_url=author.display_avatar.url)
         try:
             await thread.send(embed=e)
-            await self._game_note(thread)
         except discord.HTTPException:
             pass
-        t = _tickets(thread.guild.id).get(str(thread.id))
+        # notița „trimis în joc" doar o dată pe fir
+        if cfg.get("game_note", True) and t and not t.get("note_shown"):
+            await self._game_note(thread)
+            t["note_shown"] = True
+            tickets[str(thread.id)] = t
+            _set_tickets(thread.guild.id, tickets)
         await self._send_to_game(thread.guild, t, text)
 
     async def _send_transcript(self, guild, thread, t, closer):
@@ -530,6 +556,16 @@ class Metin2TicketsV2(commands.Cog):
                               allowed_mentions=discord.AllowedMentions.none())
         except discord.HTTPException:
             pass
+
+    def _delete_thread_later(self, thread, delay=10):
+        """Șterge firul după câteva secunde (după ce transcriptul a fost salvat)."""
+        async def _do():
+            await asyncio.sleep(delay)
+            try:
+                await thread.delete(reason="Ticket Metin2 v2 rezolvat")
+            except (discord.HTTPException, AttributeError):
+                pass
+        asyncio.create_task(_do())
 
     # ------------------------------------------------- butoane
     @commands.Cog.listener()
@@ -610,9 +646,21 @@ class Metin2TicketsV2(commands.Cog):
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
+            note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
             await interaction.response.send_message(
-                f"✅ Ticket marcat **rezolvat** de {interaction.user.mention}.")
+                f"✅ Ticket **rezolvat** de {interaction.user.mention}.{note} Firul se șterge în 10s.")
+            # 1) salvăm transcriptul ÎNAINTE să ștergem
+            try:
+                await self._send_transcript(guild, interaction.channel, t, interaction.user)
+            except Exception:
+                pass
+            # 2) anunțăm jocul
             await self._game_status(guild, t, "resolved")
+            # 3) scoatem din evidență + ștergem firul
+            tickets2 = _tickets(guild.id)
+            tickets2.pop(tid, None)
+            _set_tickets(guild.id, tickets2)
+            self._delete_thread_later(interaction.channel)
             return
 
         if action == "inchide":
@@ -702,12 +750,14 @@ class Metin2TicketsV2(commands.Cog):
                 except discord.HTTPException:
                     pass
 
-        # notița „trimis în joc ca Suport" (dacă e pornită)
-        if cfg.get("game_note", True) and message.content.strip():
-            await self._game_note(message.channel)
-
-        # trimitem efectiv în joc ca «Suport» (dacă ticketul vine din joc)
         if message.content.strip():
+            # notița „trimis în joc ca Suport" — DOAR o dată pe fir, nu la fiecare mesaj
+            if cfg.get("game_note", True) and not t.get("note_shown"):
+                await self._game_note(message.channel)
+                t["note_shown"] = True
+                tickets[str(message.channel.id)] = t
+                _set_tickets(message.guild.id, tickets)
+            # trimitem efectiv în joc ca «Suport» (dacă ticketul vine din joc)
             await self._send_to_game(message.guild, t, message.content)
 
     # ------------------------------------------------- comenzi

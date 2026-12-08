@@ -20,6 +20,10 @@
     .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
     .tags { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
     .tag { background:var(--input); border-radius:20px; padding:4px 12px; font-size:12.5px; }
+    .picklist { max-height:210px; overflow-y:auto; background:var(--input); border-radius:8px; padding:6px; display:flex; flex-direction:column; gap:2px; }
+    .picklist label.pl { display:flex; align-items:center; gap:9px; padding:7px 9px; border-radius:6px; margin:0; font-size:14px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--text); cursor:pointer; }
+    .picklist label.pl:hover { background:rgba(255,255,255,.05); }
+    .picklist input { width:16px; height:16px; accent-color:var(--accent); flex:none; }
 {% endblock %}
 
 {% block content %}
@@ -44,14 +48,27 @@
       <span>Activează sistemul de tickete v2</span>
     </label>
 
-    <label>Rol Helper (cine vede forumul și preia tickete)</label>
-    <select name="helper_role_id">
-      <option value="">— alege rolul —</option>
-      {% for r in roles %}
-      <option value="{{ r.id }}" {% if cfg.get('helper_role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+    <label>Canal forum (unde apar ticketele)</label>
+    <select name="forum_channel">
+      <option value="">— botul îl creează automat —</option>
+      {% for ch in forum_channels %}
+      <option value="{{ ch.id }}" {% if cfg.get('forum_id')|string == ch.id|string %}selected{% endif %}>🗂️ {{ ch.name }}</option>
       {% endfor %}
     </select>
-    <p class="hint">Doar membrii cu acest rol (plus adminii) văd forumul și folosesc butoanele.</p>
+    <p class="hint"><b>Trebuie un canal de tip FORUM</b> (nu text). Dacă botul nu reușește să-l creeze (îi lipsește „Gestionează canale"), fă tu unul manual pe Discord: <b>➕ lângă categorie → Forum</b>, dă-i orice nume, apoi alege-l aici. Botul îi pune singur tag-urile (Bug/Problemă/…) dacă n-are. Lași „botul îl creează" = încearcă să-l facă el.</p>
+
+    <label>Roluri Helper (poți alege mai multe)</label>
+    {% if roles %}
+    {% set hids = (cfg.get('helper_role_ids') or [])|map('string')|list %}
+    <div class="picklist">
+      {% for r in roles %}
+      <label class="pl"><input type="checkbox" name="helper_roles" value="{{ r.id }}"
+        {% if r.id|string in hids or cfg.get('helper_role_id')|string == r.id|string %}checked{% endif %}>
+        {{ r.name }}</label>
+      {% endfor %}
+    </div>
+    {% else %}<p class="sub">Nu am găsit roluri.</p>{% endif %}
+    <p class="hint">Bifează unul sau mai multe roluri. Toate (plus adminii) văd forumul și folosesc butoanele.</p>
 
     <label>Rol admin (pentru butonul „Pentru admin")</label>
     <select name="admin_role_id">

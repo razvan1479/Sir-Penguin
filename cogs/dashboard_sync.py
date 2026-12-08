@@ -34,7 +34,7 @@ class DashboardSync(commands.Cog):
         """Scrie categoriile, canalele text SI voice, pentru dropdown-urile din dashboard."""
         if guild is None:
             return
-        cats, texts, voices = [], [], []
+        cats, texts, voices, forums = [], [], [], []
         for ch in guild.channels:
             if isinstance(ch, discord.CategoryChannel):
                 cats.append({"id": str(ch.id), "name": ch.name})
@@ -44,8 +44,11 @@ class DashboardSync(commands.Cog):
             elif isinstance(ch, discord.VoiceChannel):
                 voices.append({"id": str(ch.id), "name": ch.name,
                                "category": str(ch.category_id) if ch.category_id else None})
+            elif isinstance(ch, discord.ForumChannel):
+                forums.append({"id": str(ch.id), "name": ch.name,
+                               "category": str(ch.category_id) if ch.category_id else None})
         storage.set(guild.id, "channels",
-                    {"categories": cats, "texts": texts, "voices": voices})
+                    {"categories": cats, "texts": texts, "voices": voices, "forums": forums})
 
     @commands.Cog.listener()
     async def on_ready(self):
