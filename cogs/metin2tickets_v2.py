@@ -428,10 +428,19 @@ class Metin2TicketsV2(commands.Cog):
 
         name = _thread_name(t)
         embed = self._build_embed(cfg, t)
+
+        # ping la rolurile de helper, ca echipa să ȘTIE că s-a deschis un ticket.
+        # merge și pe roluri ne-mentionabile, dacă botul are permisiunea de a
+        # menționa roluri (allowed_mentions de mai jos).
+        ping = ""
+        if cfg.get("notify_new", True):
+            ping = " ".join(f"<@&{rid}>" for rid in _helper_ids(cfg))
+
         try:
             created = await forum.create_thread(
-                name=name, embed=embed, view=self._buttons(),
+                name=name, content=(ping or None), embed=embed, view=self._buttons(),
                 applied_tags=applied or discord.utils.MISSING,
+                allowed_mentions=discord.AllowedMentions(roles=True),
                 reason="Ticket Metin2 v2")
             thread = created.thread
         except (discord.HTTPException, discord.Forbidden):
@@ -441,6 +450,19 @@ class Metin2TicketsV2(commands.Cog):
         t["message_id"] = created.message.id
         tickets[str(thread.id)] = t
         _set_tickets(guild.id, tickets)
+
+        # opțional: anunț și într-un canal separat (ex. #chat-echipa), cu link
+        ann_id = cfg.get("announce_channel_id")
+        if cfg.get("notify_new", True) and ann_id:
+            ann = guild.get_channel(int(ann_id))
+            if ann is not None:
+                try:
+                    await ann.send(
+                        f"🎫 **Ticket nou #{num}** · {t.get('category','')} — "
+                        f"{t.get('title','')}\n{thread.mention} {ping}".strip(),
+                        allowed_mentions=discord.AllowedMentions(roles=True))
+                except discord.HTTPException:
+                    pass
         return thread
 
     async def _update_embed(self, thread, t):

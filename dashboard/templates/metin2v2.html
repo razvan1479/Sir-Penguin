@@ -96,6 +96,21 @@
     <p class="hint">Când un ticket se închide, botul salvează aici toată conversația (rezumat + fișier .txt), ca să ai dovadă chiar dacă firul se arhivează. Ex: <code>#pentru-admin</code>. Gol = nu salvează transcript.</p>
 
     <label class="toggle">
+      <input type="checkbox" name="notify_new" {% if cfg.get('notify_new', True) %}checked{% endif %}>
+      <span>Anunță echipa când se deschide un ticket (dă ping la rolurile Helper)</span>
+    </label>
+    <p class="hint">La fiecare ticket nou, botul menționează rolurile Helper, ca moderatorii/helperii să știe imediat. Merge și pe roluri „ascunse"/ne-mentionabile, dacă botul are permisiunea <b>„Menționează @everyone, @here și toate rolurile"</b>.</p>
+
+    <label>Canal de anunțuri (opțional)</label>
+    <select name="announce_channel_id">
+      <option value="">— doar în firul ticketului —</option>
+      {% for ch in text_channels %}
+      <option value="{{ ch.id }}" {% if cfg.get('announce_channel_id')|string == ch.id|string %}selected{% endif %}>#{{ ch.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Dacă alegi un canal (ex. <code>#chat-echipa</code>), botul postează acolo un anunț scurt „🎫 Ticket nou #N" cu link către fir. Gol = anunțul (ping-ul) apare doar în firul ticketului.</p>
+
+    <label class="toggle">
       <input type="checkbox" name="game_note" {% if cfg.get('game_note', True) %}checked{% endif %}>
       <span>Arată notița „trimis în joc ca «Suport»" sub mesajele echipei (ca în poză)</span>
     </label>

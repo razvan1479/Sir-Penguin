@@ -2306,6 +2306,8 @@ def metin2v2(guild_id):
         cfg["anon_name"] = request.form.get("anon_name", "").strip() or "Suport"
         cfg["game_note"] = request.form.get("game_note") == "on"
         cfg["log_channel_id"] = request.form.get("log_channel_id") or None
+        cfg["notify_new"] = request.form.get("notify_new") == "on"
+        cfg["announce_channel_id"] = request.form.get("announce_channel_id") or None
         # legătura cu jocul (același procedeu ca v1)
         cfg["api_base"] = request.form.get("api_base", "").strip()
         token = request.form.get("api_token", "").strip()
