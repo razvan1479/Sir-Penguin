@@ -2275,10 +2275,6 @@ def _m2v2_bot_call(gid, what):
                 return False
             if what == "forum":
                 return (await cog.ensure_forum(guild)) is not None
-            if what == "test":
-                from cogs.metin2tickets_v2 import _demo_ticket
-                demo = _demo_ticket(storage.get(int(gid), "m2v2", {}) or {})
-                return (await cog._create_ticket(guild, demo)) is not None
             return False
 
         return asyncio.run_coroutine_threadsafe(_do(), loop).result(timeout=20)
@@ -2297,9 +2293,6 @@ def metin2v2(guild_id):
         if action == "create_forum":
             ok = _m2v2_bot_call(gid, "forum")
             return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
-        if action == "test_ticket":
-            ok = _m2v2_bot_call(gid, "test")
-            return redirect(url_for("metin2v2", guild_id=guild_id, test=("ok" if ok else "err")))
         # save
         cfg["enabled"] = request.form.get("enabled") == "on"
         cfg["helper_role_id"] = request.form.get("helper_role_id") or None
@@ -2308,16 +2301,12 @@ def metin2v2(guild_id):
         cfg["anon_name"] = request.form.get("anon_name", "").strip() or "Suport"
         cfg["game_note"] = request.form.get("game_note") == "on"
         cfg["log_channel_id"] = request.form.get("log_channel_id") or None
-        # ticketul de test — customizabil
-        cfg["test_ticket"] = {
-            "title": request.form.get("tt_title", "").strip(),
-            "description": request.form.get("tt_description", "").strip(),
-            "character": request.form.get("tt_character", "").strip(),
-            "level": request.form.get("tt_level", "").strip(),
-            "channel": request.form.get("tt_channel", "").strip(),
-            "map": request.form.get("tt_map", "").strip(),
-            "category": request.form.get("tt_category", "").strip() or "Problemă",
-        }
+        # legătura cu jocul (același procedeu ca v1)
+        cfg["api_base"] = request.form.get("api_base", "").strip()
+        token = request.form.get("api_token", "").strip()
+        if token:  # gol = păstrăm tokenul existent (ca să nu-l ștergi din greșeală)
+            cfg["api_token"] = token
+        cfg["poll_seconds"] = max(5, _to_int(request.form.get("poll_seconds", "")) or 10)
         cfg.setdefault("next_num", 1)
         storage.set(gid, "m2v2", cfg)
         return redirect(url_for("metin2v2", guild_id=guild_id, saved=1))

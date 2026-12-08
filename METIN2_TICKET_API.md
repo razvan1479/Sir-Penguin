@@ -209,3 +209,68 @@ Răspuns:
 Atât. Șase rute simple (4 pe care le citește botul, restul le scrie). Când le ai
 gata (sau chiar și doar câteva), îmi zici base URL-ul și tokenul, și construiesc
 partea de bot să se potrivească exact.
+
+---
+
+# Metin2 tickete v2 (forum) — completări la API
+
+v2 folosește **exact același API** ca mai sus (aceleași rute, același Bearer token),
+cu două diferențe mici. Dacă v1 merge deja, v2 merge cu aproape nicio schimbare.
+
+## 1) Câmpuri în plus la ticket (`GET /tickets/pending`)
+
+Pe lângă `id`, `title`, `description`, `category`, trimite și (toate opționale):
+
+```json
+{
+  "tickets": [
+    {
+      "id": "128",
+      "title": "Ma blochez in Temnita Maimutei, etajul 2",
+      "description": "Dupa ce omor seful de la etajul 2 ...",
+      "category": "Problema",
+      "character": "NumeCaracter",   // numele caracterului din joc
+      "level": "105",                // nivelul
+      "channel": "CH1",              // canalul din joc (CHx)
+      "map": "Temnita Maimutei"      // harta
+    }
+  ]
+}
+```
+
+- `category` trebuie să fie una din: `Bug`, `Problema`, `Propunere`, `Reclamatie`, `Live`
+  (devine tag-ul firului; dacă nu se potrivește, firul se creează fără tag).
+- Dacă nu ai `character`, poți trimite `player_name` — botul îl folosește ca nume.
+- Câmpurile lipsă apar ca „—" în embed.
+
+La legare, v2 trimite `POST /tickets/{id}/link` cu `{"discord_thread_id": "..."}`
+(în loc de `discord_channel_id`), pentru că fiecare ticket e un **fir**, nu un canal.
+
+## 2) Răspunsurile echipei pleacă ANONIM
+
+Când staff-ul răspunde, botul cheamă `POST /tickets/{id}/message` ca înainte, dar
+`sender_name` e mereu numele anonim setat în dashboard (implicit `Suport`) — nu
+numele helperului. Jucătorul vede „Suport", nu pe „Alex".
+
+```json
+{ "sender": "staff", "sender_name": "Suport", "text": "...", "created_at": "..." }
+```
+
+## 3) Stări trimise în joc (`POST /tickets/{id}/status`)
+
+Butoanele trimit: `preluat` (Preiau), `admin` (Pentru admin), `resolved` (Rezolvat),
+`closed` (Închide). Tratează-le cum vrei (sau ignoră-le pe cele care nu-ți trebuie).
+
+## 4) Teleport GM (rută nouă, opțională)
+
+Butonul „Teleport GM" cheamă:
+
+```
+POST /tickets/{id}/action
+{ "action": "teleport_gm", "by": "<discord_user_id>" }
+```
+
+Dacă n-o implementezi, butonul doar anunță în fir pe Discord (nu strică nimic).
+
+Mesajele jucătorului din joc vin tot prin `GET /messages/pending` + `POST /messages/ack`,
+exact ca la v1.

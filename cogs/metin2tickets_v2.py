@@ -19,12 +19,15 @@ Config în storage, cheia „m2v2" (per server):
 Ticketele deschise: cheia „m2v2_tickets" = { thread_id: {...date ticket...} }
 """
 
+import asyncio
 import datetime
 import io
+import time
 
+import aiohttp
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from utils import storage
 
@@ -52,6 +55,20 @@ STATUSES = {
     "inchis": "⚫ Închis",
 }
 
+# emoji de stare pus în fața titlului firului, ca să se vadă starea în lista
+# „FIRE DESCHISE" fără să intri în fir (ca în poză)
+STATUS_EMOJI = {
+    "nou": "🟢", "asteapta": "🟢", "preluat": "🟡",
+    "admin": "🔴", "rezolvat": "✅", "inchis": "⚫",
+}
+
+
+def _thread_name(t):
+    """Numele firului cu emoji de stare în față: «🟡 #128 titlu»."""
+    emoji = STATUS_EMOJI.get(t.get("status", "nou"), "🟢")
+    base = f"{emoji} #{t.get('num','?')} {t.get('title') or 'Ticket'}"
+    return base[:100]
+
 
 def _cfg(gid):
     return storage.get(gid, "m2v2", {}) or {}
@@ -71,21 +88,6 @@ def _set_tickets(gid, d):
 
 def _color_for(category):
     return discord.Color(CAT_COLORS.get((category or "").strip().lower(), 0x5865F2))
-
-
-def _demo_ticket(cfg):
-    """Ticketul de test — customizabil din dashboard (cheia „test_ticket").
-    Fără nume real ca exemplu; dacă n-ai setat nimic, folosește valori neutre."""
-    tt = cfg.get("test_ticket") or {}
-    return {
-        "title": tt.get("title") or "Ticket de test",
-        "description": tt.get("description") or "Acesta este un ticket de test, ca să vezi cum arată.",
-        "character": tt.get("character") or "NumeCaracter",
-        "level": tt.get("level") or "105",
-        "channel": tt.get("channel") or "CH1",
-        "map": tt.get("map") or "Hartă test",
-        "category": tt.get("category") or "Problemă",
-    }
 
 
 def _is_admin_member(member, cfg):
@@ -166,6 +168,153 @@ class TicketModal(discord.ui.Modal):
 class Metin2TicketsV2(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.session = None
+        self._last_poll = {}
+        self.poll_loop.start()
+
+    async def cog_load(self):
+        self.session = aiohttp.ClientSession()
+
+    def cog_unload(self):
+        self.poll_loop.cancel()
+        if self.session:
+            self.bot.loop.create_task(self.session.close())
+
+    # ------------------------------------------------- API joc (ca la v1)
+    def _headers(self, cfg):
+        return {"Authorization": f"Bearer {cfg.get('api_token','')}",
+                "Content-Type": "application/json"}
+
+    async def _api_get(self, cfg, path):
+        base = (cfg.get("api_base") or "").rstrip("/")
+        if not base or self.session is None:
+            return None
+        try:
+            async with self.session.get(base + path, headers=self._headers(cfg),
+                                        timeout=aiohttp.ClientTimeout(total=15)) as r:
+                if r.status != 200:
+                    return None
+                return await r.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            return None
+
+    async def _api_post(self, cfg, path, payload):
+        base = (cfg.get("api_base") or "").rstrip("/")
+        if not base or self.session is None:
+            return False
+        try:
+            async with self.session.post(base + path, headers=self._headers(cfg),
+                                         json=payload,
+                                         timeout=aiohttp.ClientTimeout(total=15)) as r:
+                return r.status < 300
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return False
+
+    def _thread_by_game_id(self, gid, game_id):
+        """Găsește firul (thread_id, ticket) după id-ul ticketului din joc."""
+        for tid, t in _tickets(gid).items():
+            if str(t.get("game_id")) == str(game_id):
+                return tid, t
+        return None, None
+
+    # ------------------------------------------------- bucla de sincronizare cu jocul
+    @tasks.loop(seconds=10)
+    async def poll_loop(self):
+        for guild in list(self.bot.guilds):
+            cfg = _cfg(guild.id)
+            if not (cfg.get("enabled") and cfg.get("api_base") and cfg.get("api_token")):
+                continue
+            interval = max(5, int(cfg.get("poll_seconds", 10)))
+            now = time.time()
+            if now - self._last_poll.get(guild.id, 0) < interval:
+                continue
+            self._last_poll[guild.id] = now
+            try:
+                await self._sync_guild(guild, cfg)
+            except Exception:
+                continue
+
+    async def _sync_guild(self, guild, cfg):
+        # 1) tickete noi din joc -> creeaza fire în forum
+        data = await self._api_get(cfg, "/tickets/pending")
+        if data and isinstance(data.get("tickets"), list):
+            for gt in data["tickets"]:
+                # deja creat? (nu dublăm)
+                tid, _ = self._thread_by_game_id(guild.id, gt.get("id"))
+                if tid:
+                    continue
+                payload = {
+                    "game_id": gt.get("id"),
+                    "title": gt.get("title") or "Ticket",
+                    "description": gt.get("description") or "",
+                    "character": gt.get("character") or gt.get("player_name") or "",
+                    "level": gt.get("level") or "",
+                    "channel": gt.get("channel") or gt.get("game_channel") or "",
+                    "map": gt.get("map") or "",
+                    "category": gt.get("category") or "Problemă",
+                }
+                thread = await self._create_ticket(guild, payload)
+                if thread:
+                    await self._api_post(cfg, f"/tickets/{gt.get('id')}/link",
+                                         {"discord_thread_id": str(thread.id)})
+
+        # 2) mesaje noi de la jucători -> le punem în fire
+        msgs = await self._api_get(cfg, "/messages/pending")
+        if msgs and isinstance(msgs.get("messages"), list):
+            acked = []
+            for m in msgs["messages"]:
+                tid, t = self._thread_by_game_id(guild.id, m.get("ticket_id"))
+                if not tid:
+                    continue
+                thread = guild.get_thread(int(tid))
+                if thread is None:
+                    try:
+                        thread = await guild.fetch_channel(int(tid))
+                    except discord.HTTPException:
+                        continue
+                name = m.get("sender_name") or t.get("character") or "Jucător"
+                text = m.get("text") or ""
+                try:
+                    await thread.send(f"🎮 **{name} (din joc):** {text}",
+                                      allowed_mentions=discord.AllowedMentions.none())
+                    acked.append(m.get("id"))
+                except discord.HTTPException:
+                    pass
+            if acked:
+                await self._api_post(cfg, "/messages/ack", {"message_ids": acked})
+
+    @poll_loop.before_loop
+    async def _before_poll(self):
+        await self.bot.wait_until_ready()
+
+    @poll_loop.error
+    async def _poll_err(self, exc):
+        print(f"[metin2v2] poll_loop a crăpat: {exc!r}; repornesc.")
+        self.poll_loop.restart()
+
+    async def _send_to_game(self, guild, t, text):
+        """Trimite un răspuns în joc ca «Suport» (anonim), dacă ticketul vine din joc."""
+        if not t or not t.get("game_id"):
+            return
+        cfg = _cfg(guild.id)
+        if not (cfg.get("enabled") and cfg.get("api_base")):
+            return
+        anon = cfg.get("anon_name") or "Suport"
+        await self._api_post(cfg, f"/tickets/{t['game_id']}/message", {
+            "sender": "staff",
+            "sender_name": anon,
+            "text": text,
+            "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        })
+
+    async def _game_status(self, guild, t, status):
+        """Trimite o schimbare de stare în joc (best-effort)."""
+        if not t or not t.get("game_id"):
+            return
+        cfg = _cfg(guild.id)
+        if not (cfg.get("enabled") and cfg.get("api_base")):
+            return
+        await self._api_post(cfg, f"/tickets/{t['game_id']}/status", {"status": status})
 
     # ------------------------------------------------- construire forum
     async def ensure_forum(self, guild):
@@ -258,7 +407,7 @@ class Metin2TicketsV2(commands.Cog):
                 applied.append(tag)
                 break
 
-        name = f"#{num} {data.get('title') or 'Ticket'}"[:100]
+        name = _thread_name(t)
         embed = self._build_embed(cfg, t)
         try:
             created = await forum.create_thread(
@@ -276,11 +425,20 @@ class Metin2TicketsV2(commands.Cog):
         return thread
 
     async def _update_embed(self, thread, t):
-        """Reconstruiește embed-ul ticketului (primul mesaj din fir) după o schimbare."""
+        """Reconstruiește embed-ul ticketului (primul mesaj din fir) + redenumește
+        firul cu emoji-ul de stare, ca lista «FIRE DESCHISE» să arate starea."""
         try:
             msg = await thread.fetch_message(int(t["message_id"]))
             await msg.edit(embed=self._build_embed(_cfg(thread.guild.id), t), view=self._buttons())
         except (discord.HTTPException, KeyError, TypeError):
+            pass
+        # redenumim firul (best-effort; Discord limitează redenumirile, deci dacă
+        # pică nu-i bai — starea reală rămâne în embed)
+        try:
+            new_name = _thread_name(t)
+            if thread.name != new_name:
+                await thread.edit(name=new_name)
+        except (discord.HTTPException, AttributeError):
             pass
 
     async def _game_note(self, thread):
@@ -304,6 +462,8 @@ class Metin2TicketsV2(commands.Cog):
             await self._game_note(thread)
         except discord.HTTPException:
             pass
+        t = _tickets(thread.guild.id).get(str(thread.id))
+        await self._send_to_game(thread.guild, t, text)
 
     async def _send_transcript(self, guild, thread, t, closer):
         """La închidere: strânge toată conversația din fir și o salvează în
@@ -418,14 +578,19 @@ class Metin2TicketsV2(commands.Cog):
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
-            return await interaction.response.send_message(
+            await interaction.response.send_message(
                 f"🙋 {interaction.user.mention} a preluat ticketul. De acum doar el "
                 f"(sau un admin) poate răspunde. Ca să aducă pe altcineva, îl menționează aici.")
+            await self._game_status(guild, t, "preluat")
+            return
 
         if action == "tpgm":
             await interaction.response.send_message(
                 f"🚀 {interaction.user.mention} a cerut **teleport GM** pentru "
                 f"**{t.get('character') or 'jucător'}** ({t.get('map') or '—'} · {t.get('channel') or '—'}).")
+            if t.get("game_id"):
+                await self._api_post(cfg, f"/tickets/{t['game_id']}/action",
+                                     {"action": "teleport_gm", "by": str(interaction.user.id)})
             return
 
         if action == "admin":
@@ -434,9 +599,11 @@ class Metin2TicketsV2(commands.Cog):
             _set_tickets(guild.id, tickets)
             await self._update_embed(interaction.channel, t)
             ping = f"<@&{cfg['admin_role_id']}>" if cfg.get("admin_role_id") else "**admini**"
-            return await interaction.response.send_message(
+            await interaction.response.send_message(
                 f"⬆️ Trimis către {ping} de {interaction.user.mention}.",
                 allowed_mentions=discord.AllowedMentions(roles=True))
+            await self._game_status(guild, t, "admin")
+            return
 
         if action == "rezolvat":
             t["status"] = "rezolvat"
@@ -445,11 +612,7 @@ class Metin2TicketsV2(commands.Cog):
             await self._update_embed(interaction.channel, t)
             await interaction.response.send_message(
                 f"✅ Ticket marcat **rezolvat** de {interaction.user.mention}.")
-            try:
-                await interaction.channel.edit(
-                    name=f"✅ {interaction.channel.name}"[:100])
-            except discord.HTTPException:
-                pass
+            await self._game_status(guild, t, "resolved")
             return
 
         if action == "inchide":
@@ -465,6 +628,7 @@ class Metin2TicketsV2(commands.Cog):
                 await self._send_transcript(guild, interaction.channel, t, interaction.user)
             except Exception:
                 pass
+            await self._game_status(guild, t, "closed")
             try:
                 await interaction.channel.edit(archived=True, locked=True)
             except discord.HTTPException:
@@ -542,6 +706,10 @@ class Metin2TicketsV2(commands.Cog):
         if cfg.get("game_note", True) and message.content.strip():
             await self._game_note(message.channel)
 
+        # trimitem efectiv în joc ca «Suport» (dacă ticketul vine din joc)
+        if message.content.strip():
+            await self._send_to_game(message.guild, t, message.content)
+
     # ------------------------------------------------- comenzi
     group = app_commands.Group(name="ticket", description="Metin2 tickete v2")
 
@@ -555,21 +723,6 @@ class Metin2TicketsV2(commands.Cog):
             return await interaction.response.send_message(
                 "Doar echipa de suport poate deschide tickete de aici.", ephemeral=True)
         await interaction.response.send_modal(TicketModal(self, categorie.value))
-
-    @group.command(name="test", description="Creează un ticket de test (demo)")
-    async def test(self, interaction):
-        cfg = _cfg(interaction.guild_id)
-        if not _is_staff(interaction.user, cfg):
-            return await interaction.response.send_message(
-                "Doar echipa de suport.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True)
-        thread = await self._create_ticket(interaction.guild, _demo_ticket(cfg))
-        if thread:
-            await interaction.followup.send(f"✅ Ticket de test creat: {thread.mention}", ephemeral=True)
-        else:
-            await interaction.followup.send(
-                "⚠️ N-am putut crea forumul/ticketul. Verifică permisiunile botului "
-                "(Gestionează canale) și rolul Helper din dashboard.", ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

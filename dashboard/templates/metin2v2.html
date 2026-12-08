@@ -26,12 +26,10 @@
   {% if saved %}<div class="saved">✓ Salvat! Botul folosește deja noile setări.</div>{% endif %}
   {% if forum=='ok' %}<div class="saved">✅ Forumul de tickete a fost creat (sau exista deja).</div>{% endif %}
   {% if forum=='err' %}<div class="err">⚠️ N-am putut crea forumul. Verifică: botul rulează, are permisiunea „Gestionează canale", și ai setat rolul Helper mai jos + Salvează întâi.</div>{% endif %}
-  {% if test=='ok' %}<div class="saved">✅ Ticket de test creat în forum. Intră pe server să-l vezi.</div>{% endif %}
-  {% if test=='err' %}<div class="err">⚠️ N-am putut crea ticketul de test. Creează întâi forumul.</div>{% endif %}
 
   <div class="panel">
     <h3>🎫 Metin2 tickete v2</h3>
-    <p class="sub">Tickete pe bază de <b>forum</b> (fiecare ticket = un fir), în stilul Velon Suport. Forumul e privat — îl văd doar rolul Helper și adminii. Răspunsurile apar anonim ca „Suport". Totul pe Discord (nu se leagă de joc).</p>
+    <p class="sub">Tickete pe bază de <b>forum</b> (fiecare ticket = un fir), în stilul Velon Suport. Forumul e privat — îl văd doar rolul Helper și adminii. Ticketele vin din joc prin API-ul tău; răspunsurile echipei pleacă în joc ca „Suport".</p>
     <div class="tags">
       <span class="tag">🐞 Bug</span><span class="tag">❗ Problemă</span><span class="tag">💡 Propunere</span><span class="tag">⚠️ Reclamație</span><span class="tag">🔴 Live</span>
     </div>
@@ -87,56 +85,36 @@
     <p class="hint">Numele helperului rămâne vizibil pe Discord (echipa vede cine a răspuns). Notița arată că spre joc mesajul pleacă anonim ca „Suport". Dacă o oprești, nu mai apare nicio linie.</p>
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
-      <h3 style="font-size:15px">🧪 Ticket de test (customizabil)</h3>
-      <p class="sub">Ce conține ticketul creat de butonul „Creează un ticket de test" / <code>/ticket test</code>. Completează cum vrei — nimic nu e obligatoriu.</p>
+      <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
+      <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>
     </div>
-    {% set tt = cfg.get('test_ticket') or {} %}
-    <label>Titlu</label>
-    <input type="text" name="tt_title" value="{{ tt.get('title','') }}" placeholder="Titlul ticketului de test">
 
-    <label>Descriere</label>
-    <input type="text" name="tt_description" value="{{ tt.get('description','') }}" placeholder="Descrierea problemei de test">
+    <label>API base (adresa serverului tău)</label>
+    <input type="text" name="api_base" value="{{ cfg.get('api_base','') }}" placeholder="https://jocul-tau.ro/api">
 
-    <label>Categorie</label>
-    <select name="tt_category">
-      {% for c in ['Bug','Problemă','Propunere','Reclamație','Live'] %}
-      <option value="{{ c }}" {% if (tt.get('category') or 'Problemă') == c %}selected{% endif %}>{{ c }}</option>
-      {% endfor %}
-    </select>
+    <label>API token</label>
+    <input type="text" name="api_token" value="" placeholder="{% if cfg.get('api_token') %}••••••• (lasă gol ca să păstrezi tokenul actual){% else %}tokenul secret{% endif %}">
+    <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește.</p>
 
-    <label>Caracter</label>
-    <input type="text" name="tt_character" value="{{ tt.get('character','') }}" placeholder="Numele caracterului">
-
-    <label>Nivel</label>
-    <input type="text" name="tt_level" value="{{ tt.get('level','') }}" placeholder="ex: 105">
-
-    <label>Canal</label>
-    <input type="text" name="tt_channel" value="{{ tt.get('channel','') }}" placeholder="ex: CH1">
-
-    <label>Hartă</label>
-    <input type="text" name="tt_map" value="{{ tt.get('map','') }}" placeholder="ex: numele hărții">
+    <label>Interval verificare (secunde)</label>
+    <input type="text" name="poll_seconds" value="{{ cfg.get('poll_seconds', 10) }}" placeholder="10">
 
     <button class="save" type="submit">💾 Salvează</button>
   </form>
 
   <div class="panel">
     <h3>⚙️ Pornire rapidă</h3>
-    <p class="sub">După ce ai ales rolul Helper și ai salvat: creează forumul, apoi fă un ticket de test.</p>
+    <p class="sub">După ce ai ales rolul Helper și ai salvat: creează forumul. Apoi, cu API-ul jocului setat și pornit, ticketele vin automat din joc.</p>
     <div class="row" style="margin-top:14px">
       <form method="POST" style="margin:0">
         <input type="hidden" name="action" value="create_forum">
         <button class="btn2 green" type="submit">📋 Creează forumul de tickete</button>
       </form>
-      <form method="POST" style="margin:0">
-        <input type="hidden" name="action" value="test_ticket">
-        <button class="btn2" type="submit">🧪 Creează un ticket de test</button>
-      </form>
     </div>
     <p class="hint" style="margin-top:14px">
-      <b>Comenzi (pentru echipă, pe server):</b><br>
-      <code>/ticket nou</code> — deschide un ticket nou (alegi categoria, apoi completezi caracter/nivel/canal/hartă).<br>
-      <code>/ticket test</code> — ticket demo.<br><br>
-      <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (anonim) · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat · 🔒 Închide.
+      <b>Comandă (pentru echipă, pe server):</b><br>
+      <code>/ticket nou</code> — deschide manual un ticket (alegi categoria, apoi completezi caracter/nivel/canal/hartă).<br><br>
+      <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (în joc ca „Suport") · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat · 🔒 Închide.
     </p>
   </div>
 {% endblock %}
