@@ -30,6 +30,18 @@
     .tabbtn.active { background:var(--accent); color:#fff; border-color:transparent; }
     .tabpane { display:none; }
     .tabpane.active { display:block; }
+    .stats { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-bottom:20px; }
+    @media (max-width:640px){ .stats { grid-template-columns:1fr; } }
+    .stat { background:var(--card); border:1px solid var(--glass-border); border-radius:12px; padding:18px 20px; }
+    .stat .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.3px; }
+    .stat .v { font-size:26px; font-weight:800; margin-top:6px; color:#4ade80; }
+    .stat .v.white { color:var(--text); }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th { text-align:left; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.3px; padding:8px 10px; border-bottom:1px solid var(--glass-border); }
+    td { padding:10px; border-bottom:1px solid rgba(255,255,255,.04); }
+    td.amt { font-weight:700; color:#4ade80; }
+    .delbtn { background:rgba(244,63,94,.12); color:#fb7185; border:1px solid rgba(244,63,94,.3); border-radius:7px; padding:5px 10px; font-size:12px; cursor:pointer; }
+    .note-box { background:rgba(80,120,255,.08); border:1px solid rgba(80,120,255,.25); border-radius:10px; padding:12px 15px; font-size:12.5px; color:#9fb8ff; line-height:1.7; margin-top:4px; }
 {% endblock %}
 
 {% block content %}
@@ -46,13 +58,14 @@
     <p class="hint" style="margin-top:10px">Astea sunt tag-urile (categoriile) forumului, create automat.</p>
   </div>
 
-  <form class="panel" method="POST">
-    <input type="hidden" name="action" value="save">
+  <div class="tabbar">
+    <button type="button" class="tabbtn active" data-tab="tickete">🎫 Tickete</button>
+    <button type="button" class="tabbtn" data-tab="donatii">💝 Donații (acces separat)</button>
+    <button type="button" class="tabbtn" data-tab="revolut">💰 Donații Revolut</button>
+  </div>
 
-    <div class="tabbar">
-      <button type="button" class="tabbtn active" data-tab="tickete">🎫 Tickete</button>
-      <button type="button" class="tabbtn" data-tab="donatii">💝 Donații (acces separat)</button>
-    </div>
+  <form class="panel" method="POST" id="m2v2form">
+    <input type="hidden" name="action" value="save">
 
     <div id="tab-tickete" class="tabpane active">
 
@@ -193,8 +206,93 @@
 
     </div><!-- /tab-donatii -->
 
-    <button class="save" type="submit">💾 Salvează</button>
+    <button class="save" id="m2v2save" type="submit">💾 Salvează</button>
   </form>
+
+  <!-- ===================== TAB: Donații Revolut (încasări) ===================== -->
+  <div id="tab-revolut" class="tabpane">
+    <div class="panel">
+      <h3>💰 Donații Revolut (încasări)</h3>
+      <p class="sub">Aici vezi toate încasările. Se adaugă <b>automat când apeși butonul „💰 Adaugă MD"</b> pe un ticket de donație (bagă MD-urile la jucător + salvează donația la tine + o trimite pe site, dintr-o apăsare). Manual poți scrie și <code>/revolut &lt;sumă&gt;</code> (ex. <code>/revolut 10 VLN5GRWC</code>), ori s-o scoți cu <code>/revolut_scoate</code> dacă ai greșit sau testezi.</p>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Total (net)</div><div class="v">€{{ '%.2f'|format(rev_total) }}</div></div>
+      <div class="stat"><div class="k">Total brut</div><div class="v white">€{{ '%.2f'|format(rev_brut) }}</div></div>
+      <div class="stat"><div class="k">Nr. donații</div><div class="v white">{{ rev_count }}</div></div>
+    </div>
+
+    <form class="panel" method="POST">
+      <input type="hidden" name="action" value="rev_save">
+      <h3 style="font-size:15px">🔌 Legătura cu pagina de donații</h3>
+      <p class="sub">Endpoint-ul tău de pe velon.to care primește încasările. Cât timp nu e pus, donațiile se salvează doar local (nu se pierd). Ăsta e separat de API-ul jocului (de la tab-ul Tickete).</p>
+
+      <label>Adresă API (endpoint care primește încasarea)</label>
+      <input type="text" name="rev_api_base" value="{{ rev_cfg.get('api_base','') }}" placeholder="ex: https://velon.to/api/incasari">
+
+      <label>Token API</label>
+      <input type="text" name="rev_api_token" value="" placeholder="{% if rev_cfg.get('api_token') %}••••••• (lasă gol ca să păstrezi tokenul){% else %}tokenul secret{% endif %}">
+      <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește.</p>
+
+      <label>Cine poate folosi /revolut (opțional)</label>
+      <select name="rev_role_id">
+        <option value="">— doar Admin / Gestionează server —</option>
+        {% for r in roles %}
+        <option value="{{ r.id }}" {% if rev_cfg.get('role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+        {% endfor %}
+      </select>
+      <p class="hint">Adminii pot oricum. Dacă alegi un rol, și membrii cu acel rol pot folosi comanda.</p>
+
+      <label>Comision (%)</label>
+      <input type="text" name="rev_commission_pct" value="{{ rev_cfg.get('commission_pct', 0) }}" placeholder="0">
+      <p class="hint">Revolut e transfer direct, deci implicit <b>0%</b> (net = suma întreagă). Pune alt procent doar dacă vrei să scazi un comision.</p>
+
+      <button class="save" type="submit">💾 Salvează legătura Revolut</button>
+    </form>
+
+    <div class="panel">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px">
+        <h3>📒 Încasări</h3>
+        {% if rev_entries %}
+        <form method="POST" onsubmit="return confirm('Sigur ștergi TOATE încasările din bot? (le scoate și de pe site dacă API-ul e pus)')" style="margin:0">
+          <input type="hidden" name="action" value="rev_clear">
+          <button class="delbtn" type="submit">🗑️ Golește tot</button>
+        </form>
+        {% endif %}
+      </div>
+      {% if rev_entries %}
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Data</th><th>Sumă</th><th>Net</th><th>Referință</th><th>De</th><th></th></tr></thead>
+        <tbody>
+          {% for idx, e in rev_entries %}
+          <tr>
+            <td>{{ e.get('created_at','')[:16]|replace('T',' ') }}</td>
+            <td class="amt">€{{ '%.2f'|format(e.get('amount',0)) }}</td>
+            <td>€{{ '%.2f'|format(e.get('net',0)) }}{% if e.get('commission_pct') %} <span style="color:var(--muted)">(-{{ e.get('commission_pct') }}%)</span>{% endif %}</td>
+            <td>{{ e.get('note','') or '—' }}{% if e.get('method') and e.get('method') != 'Revolut' %} <span style="color:var(--muted)">· {{ e.get('method') }}</span>{% endif %}</td>
+            <td style="color:var(--muted)">{{ e.get('by','') }}</td>
+            <td>
+              <form method="POST" style="margin:0" onsubmit="return confirm('Ștergi această încasare?')">
+                <input type="hidden" name="action" value="rev_del">
+                <input type="hidden" name="idx" value="{{ idx }}">
+                <button class="delbtn" type="submit">✕</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="sub">Încă nicio încasare. Apasă „💰 Adaugă MD" pe un ticket de donație, sau scrie <code>/revolut 10</code> pe server.</p>
+      {% endif %}
+      <div class="note-box">
+        ⓘ Când pagina de donații e conectată prin API, ștergerea de aici (✕ sau „Golește tot") scoate încasarea <b>și de pe site</b>. Cât timp API-ul nu e pus, se șterge doar din bot.
+      </div>
+    </div>
+  </div>
+  <!-- =================== /TAB: Donații Revolut =================== -->
 
   <div class="panel">
     <h3>⚙️ Pornire rapidă</h3>
@@ -221,15 +319,21 @@
   (function(){
     var btns = document.querySelectorAll('.tabbtn');
     var panes = document.querySelectorAll('.tabpane');
+    var mainSave = document.getElementById('m2v2save');
+    function activate(tab){
+      btns.forEach(function(x){ x.classList.toggle('active', x.getAttribute('data-tab') === tab); });
+      panes.forEach(function(x){ x.classList.remove('active'); });
+      var p = document.getElementById('tab-' + tab);
+      if (p) p.classList.add('active');
+      // Salvează-ul principal (tickete+donații) nu are sens pe tab-ul Revolut
+      if (mainSave) mainSave.style.display = (tab === 'revolut') ? 'none' : '';
+    }
     btns.forEach(function(b){
-      b.addEventListener('click', function(){
-        btns.forEach(function(x){ x.classList.remove('active'); });
-        panes.forEach(function(x){ x.classList.remove('active'); });
-        b.classList.add('active');
-        var p = document.getElementById('tab-' + b.getAttribute('data-tab'));
-        if (p) p.classList.add('active');
-      });
+      b.addEventListener('click', function(){ activate(b.getAttribute('data-tab')); });
     });
+    // deschide tab-ul cerut (ex. după ce salvezi ceva din tab-ul Revolut)
+    var initTab = "{{ tab or '' }}";
+    if (initTab && document.getElementById('tab-' + initTab)) activate(initTab);
   })();
   </script>
 {% endblock %}

@@ -1470,56 +1470,6 @@ def _revolut_del_site(cfg, entry_id):
         pass
 
 
-@app.route("/revolut/<guild_id>", methods=["GET", "POST"])
-@guild_required
-def revolut(guild_id):
-    gid = int(guild_id)
-    if request.method == "POST":
-        action = request.form.get("action", "save")
-        cfg = storage.get(gid, "revolut_cfg", {}) or {}
-        if action == "save":
-            cfg["api_base"] = request.form.get("api_base", "").strip()
-            token = request.form.get("api_token", "").strip()
-            if token:  # gol = păstrăm tokenul existent
-                cfg["api_token"] = token
-            cfg["role_id"] = request.form.get("role_id") or None
-            pct = request.form.get("commission_pct", "0").replace(",", ".")
-            try:
-                cfg["commission_pct"] = max(0.0, min(float(pct or 0), 100.0))
-            except ValueError:
-                cfg["commission_pct"] = 0.0
-            storage.set(gid, "revolut_cfg", cfg)
-        elif action == "delete":
-            ents = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
-            idx = _to_int(request.form.get("idx", ""))
-            lst = ents.get("list", [])
-            if idx is not None and 0 <= idx < len(lst):
-                removed = lst.pop(idx)
-                storage.set(gid, "revolut_entries", ents)
-                _revolut_del_site(cfg, removed.get("id"))  # scoatem și de pe site
-        elif action == "clear":
-            # scoatem și de pe site fiecare încasare (dacă API e conectat)
-            old = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
-            for e in old.get("list", []):
-                _revolut_del_site(cfg, e.get("id"))
-            storage.set(gid, "revolut_entries", {"list": []})
-        return redirect(url_for("revolut", guild_id=guild_id, saved=1))
-
-    cfg = storage.get(gid, "revolut_cfg", {}) or {}
-    ents = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
-    entries = list(enumerate(ents.get("list", [])))
-    entries.reverse()  # cele mai noi primele
-    total = round(sum(float(e.get("net", 0)) for e in ents.get("list", [])), 2)
-    total_brut = round(sum(float(e.get("amount", 0)) for e in ents.get("list", [])), 2)
-    roles = storage.get(gid, "roles", {}) or {}
-    return render_template("revolut.html", guild_id=guild_id, cfg=cfg,
-                           entries=entries, total=total, total_brut=total_brut,
-                           count=len(ents.get("list", [])),
-                           roles=roles.get("list", []),
-                           meta=storage.get(gid, "meta", {}),
-                           section="revolut", saved=request.args.get("saved"))
-
-
 def _ensure_ticket_panels(data):
     """Trece structura de tickete de la un panou unic la lista de panouri.
     Nu pierde nimic: panoul vechi + toate tipurile devin primul panou 'main'."""
@@ -2363,6 +2313,38 @@ def metin2v2(guild_id):
         if action == "create_donation_forum":
             ok = _m2v2_bot_call(gid, "donation_forum")
             return redirect(url_for("metin2v2", guild_id=guild_id, forum=("ok" if ok else "err")))
+        # --- Încasări Revolut (tab-ul din aceeași pagină) ---
+        if action == "rev_save":
+            rcfg = storage.get(gid, "revolut_cfg", {}) or {}
+            rcfg["api_base"] = request.form.get("rev_api_base", "").strip()
+            rtok = request.form.get("rev_api_token", "").strip()
+            if rtok:  # gol = păstrăm tokenul existent
+                rcfg["api_token"] = rtok
+            rcfg["role_id"] = request.form.get("rev_role_id") or None
+            rpct = request.form.get("rev_commission_pct", "0").replace(",", ".")
+            try:
+                rcfg["commission_pct"] = max(0.0, min(float(rpct or 0), 100.0))
+            except ValueError:
+                rcfg["commission_pct"] = 0.0
+            storage.set(gid, "revolut_cfg", rcfg)
+            return redirect(url_for("metin2v2", guild_id=guild_id, saved=1, tab="revolut"))
+        if action == "rev_del":
+            rcfg = storage.get(gid, "revolut_cfg", {}) or {}
+            ents = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+            idx = _to_int(request.form.get("idx", ""))
+            lst = ents.get("list", [])
+            if idx is not None and 0 <= idx < len(lst):
+                removed = lst.pop(idx)
+                storage.set(gid, "revolut_entries", ents)
+                _revolut_del_site(rcfg, removed.get("id"))  # scoatem și de pe site
+            return redirect(url_for("metin2v2", guild_id=guild_id, saved=1, tab="revolut"))
+        if action == "rev_clear":
+            rcfg = storage.get(gid, "revolut_cfg", {}) or {}
+            old = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+            for e in old.get("list", []):
+                _revolut_del_site(rcfg, e.get("id"))
+            storage.set(gid, "revolut_entries", {"list": []})
+            return redirect(url_for("metin2v2", guild_id=guild_id, saved=1, tab="revolut"))
         # save
         cfg["enabled"] = request.form.get("enabled") == "on"
         cfg["helper_role_ids"] = request.form.getlist("helper_roles")  # mai multe roluri
@@ -2401,12 +2383,23 @@ def metin2v2(guild_id):
 
     cfg = storage.get(gid, "m2v2", {}) or {}
     _ch = storage.get(gid, "channels", {}) or {}
+    # date pentru tab-ul „Donații Revolut" (încasări)
+    rev_cfg = storage.get(gid, "revolut_cfg", {}) or {}
+    rev_raw = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+    rev_entries = list(enumerate(rev_raw.get("list", [])))
+    rev_entries.reverse()  # cele mai noi primele
+    rev_total = round(sum(float(e.get("net", 0)) for e in rev_raw.get("list", [])), 2)
+    rev_brut = round(sum(float(e.get("amount", 0)) for e in rev_raw.get("list", [])), 2)
     return render_template("metin2v2.html", guild_id=guild_id, cfg=cfg,
                            roles=[r for r in roles.get("list", []) if not r.get("default")],
                            text_channels=_ch.get("texts", []),
                            forum_channels=_ch.get("forums", []),
                            meta=storage.get(gid, "meta", {}),
+                           rev_cfg=rev_cfg, rev_entries=rev_entries,
+                           rev_total=rev_total, rev_brut=rev_brut,
+                           rev_count=len(rev_raw.get("list", [])),
                            section="metin2v2", saved=request.args.get("saved"),
+                           tab=request.args.get("tab"),
                            forum=request.args.get("forum"), test=request.args.get("test"))
 
 
