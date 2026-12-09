@@ -143,6 +143,10 @@
     </label>
     <p class="hint">Numele helperului rămâne vizibil pe Discord (echipa vede cine a răspuns). Notița arată că spre joc mesajul pleacă anonim ca „Suport". Dacă o oprești, nu mai apare nicio linie.</p>
 
+    <label>Șterge firul rezolvat după (secunde)</label>
+    <input type="text" name="delete_seconds" value="{{ cfg.get('delete_seconds', 10) }}" placeholder="10">
+    <p class="hint">Când apeși „Rezolvat", firul se șterge după atâtea secunde (transcriptul se salvează înainte, dacă ai pus canal de loguri). Pui <code>0</code> = se șterge imediat. Merge la fel pentru ticketele normale și cele de donații.</p>
+
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
       <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>

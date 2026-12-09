@@ -943,8 +943,10 @@ class Metin2TicketsV2(commands.Cog):
 
         if action == "rezolvat":
             note = " Am salvat transcriptul." if cfg.get("log_channel_id") else ""
+            delay = max(0, int(cfg.get("delete_seconds", 10)))
+            when = "imediat" if delay == 0 else f"în {delay}s"
             await interaction.response.send_message(
-                f"✅ Ticket **rezolvat** de {interaction.user.mention}.{note} Firul se șterge în 10s.")
+                f"✅ Ticket **rezolvat** de {interaction.user.mention}.{note} Firul se șterge {when}.")
             t["status"] = "rezolvat"
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
@@ -958,7 +960,7 @@ class Metin2TicketsV2(commands.Cog):
             tickets2 = _tickets(guild.id)
             tickets2.pop(tid, None)
             _set_tickets(guild.id, tickets2)
-            self._delete_thread_later(interaction.channel)
+            self._delete_thread_later(interaction.channel, delay)
             return
 
         if action == "inchide":

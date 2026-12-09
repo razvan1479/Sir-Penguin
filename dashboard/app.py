@@ -2398,6 +2398,8 @@ def metin2v2(guild_id):
         if token:  # gol = păstrăm tokenul existent (ca să nu-l ștergi din greșeală)
             cfg["api_token"] = token
         cfg["poll_seconds"] = max(5, _to_int(request.form.get("poll_seconds", "")) or 10)
+        ds = _to_int(request.form.get("delete_seconds", ""))
+        cfg["delete_seconds"] = 10 if ds is None else max(0, min(ds, 600))
         cfg.setdefault("next_num", 1)
         storage.set(gid, "m2v2", cfg)
         return redirect(url_for("metin2v2", guild_id=guild_id, saved=1))
