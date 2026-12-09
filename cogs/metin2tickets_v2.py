@@ -6,7 +6,8 @@ Sistem de tickete pe bază de FORUM (fiecare ticket = un fir), în stilul din po
   - fiecare ticket are un embed cu date de Metin2:
     Caracter, Nivel, Canal (CHx), Hartă, Stare, Preluat de
   - tag-urile forumului = categoriile: Bug / Problemă / Propunere / Reclamație / Live
-  - butoane: Preiau · Răspunde · Teleport GM · Pentru admin · Rezolvat · Închide
+  - butoane: Preiau · Răspunde · Teleport GM · Pentru admin · Rezolvat
+    (pe donații, în plus: Adaugă MD · Info Revolut · Info IBAN)
   - răspunsurile apar ANONIM ca „Suport" (numele helperului nu se vede)
 
 E complet pe Discord — ticketele le creezi cu comanda /ticket sau cu butonul de
@@ -22,6 +23,7 @@ Ticketele deschise: cheia „m2v2_tickets" = { thread_id: {...date ticket...} }
 import asyncio
 import datetime
 import io
+import re
 import time
 
 import aiohttp
@@ -128,6 +130,25 @@ def _is_donation(t):
     return str(cat).strip().lower().startswith("dona")
 
 
+def _parse_md(t):
+    """Scoate numărul de MD cerut: întâi din câmpul «md» (dacă site-ul îl trimite),
+    altfel îl caută în titlu/descriere (ex: «100 MD»). None dacă nu găsește."""
+    if not isinstance(t, dict):
+        return None
+    raw = t.get("md")
+    if raw not in (None, "", 0, "0"):
+        s = "".join(ch for ch in str(raw) if ch.isdigit())
+        if s:
+            return int(s)
+    text = f"{t.get('title') or ''} {t.get('description') or ''}"
+    m = re.search(r"(\d[\d.\s]*)\s*MD\b", text, re.IGNORECASE)
+    if m:
+        s = "".join(ch for ch in m.group(1) if ch.isdigit())
+        if s:
+            return int(s)
+    return None
+
+
 def _donation_ids(cfg):
     return [str(x) for x in (cfg.get("donation_role_ids") or [])]
 
@@ -160,6 +181,29 @@ class ReplyModal(discord.ui.Modal, title="Răspuns către jucător"):
     async def on_submit(self, interaction: discord.Interaction):
         await self.cog._post_support_reply(self.thread, str(self.raspuns.value), interaction.user)
         await interaction.response.send_message("✅ Trimis.", ephemeral=True)
+
+
+class AddMdModal(discord.ui.Modal, title="Adaugă MD în cont"):
+    """Confirmare înainte de a băga MD pe site: suma + contul.
+    Se deschide pre-completat cu valorile din ticket, dar le poți corecta."""
+    def __init__(self, cog, thread, t, md_default, char_default):
+        super().__init__()
+        self.cog = cog
+        self.thread = thread
+        self.t = t
+        self.md = discord.ui.TextInput(
+            label="Câte MD adaugi?", placeholder="ex: 100",
+            default=(str(md_default) if md_default else ""),
+            max_length=12, required=True)
+        self.caracter = discord.ui.TextInput(
+            label="Caracter / cont (cui îi adaugi)",
+            default=(char_default or ""), max_length=40, required=True)
+        self.add_item(self.md)
+        self.add_item(self.caracter)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await self.cog._do_add_md(interaction, self.thread, self.t,
+                                  str(self.md.value), str(self.caracter.value))
 
 
 class TicketModal(discord.ui.Modal):
@@ -336,6 +380,43 @@ class Metin2TicketsV2(commands.Cog):
         print(f"[metin2v2] poll_loop a crăpat: {exc!r}; repornesc.")
         self.poll_loop.restart()
 
+    async def _do_add_md(self, interaction, thread, t, md_raw, char):
+        """Bagă MD pe site după confirmarea din modal."""
+        guild = thread.guild
+        cfg = _cfg(guild.id)
+        tickets = _tickets(guild.id)
+        tid = str(thread.id)
+        char = (char or "").strip()
+        md_clean = "".join(ch for ch in (md_raw or "") if ch.isdigit())
+        if not md_clean or int(md_clean) <= 0:
+            return await interaction.response.send_message(
+                "⚠️ Scrie un număr valid de MD (ex: 100).", ephemeral=True)
+        md = int(md_clean)
+        if not cfg.get("api_base"):
+            return await interaction.response.send_message(
+                "⚠️ Site-ul nu e conectat încă (API-ul lipsește) — nu pot adăuga MD automat.",
+                ephemeral=True)
+        # RĂSPUNDEM ÎNTÂI, apoi trimitem la site
+        await interaction.response.send_message(
+            f"💰 {interaction.user.mention} adaugă **{md} MD** pentru **{char or 'cont'}**...")
+        ok = await self._api_post(cfg, f"/tickets/{t.get('game_id')}/add_md", {
+            "md": md, "character": char, "by": str(interaction.user.id),
+            "site_ticket_id": t.get("site_ticket_id"), "payment_ref": t.get("payment_ref"),
+        })
+        if ok:
+            t["md"] = md
+            t["md_added"] = True
+            if char:
+                t["character"] = char
+            tickets[tid] = t
+            _set_tickets(guild.id, tickets)
+            await self._update_embed(thread, t)  # butonul devine „✅ adăugate"
+            await interaction.followup.send(
+                f"✅ Am adăugat **{md} MD** în contul **{char or '—'}**.")
+        else:
+            await interaction.followup.send(
+                "⚠️ N-am putut adăuga MD pe site (verifică API-ul). Mai încearcă.")
+
     def _payment_text(self, cfg, kind):
         """Textul cu detaliile de plată (euro = Revolut, lei = IBAN). Valorile se pot
         schimba din dashboard; dacă nu-s setate, se folosesc valorile implicite."""
@@ -450,15 +531,17 @@ class Metin2TicketsV2(commands.Cog):
         v.add_item(discord.ui.Button(label="Teleport GM", emoji="🚀", style=discord.ButtonStyle.secondary, custom_id="m2v2:tpgm", row=0))
         v.add_item(discord.ui.Button(label="Pentru admin", emoji="⬆️", style=discord.ButtonStyle.secondary, custom_id="m2v2:admin", row=0))
         v.add_item(discord.ui.Button(label="Rezolvat", emoji="✅", style=discord.ButtonStyle.primary, custom_id="m2v2:rezolvat", row=0))
-        # pe DONAȚII: buton care bagă MD-urile cerute (cu numărul pe el)
-        md = t.get("md") if t else None
-        if t and _is_donation(t) and md not in (None, "", 0, "0"):
+        # pe DONAȚII: buton care bagă MD-urile cerute (apare mereu pe donații)
+        if t and _is_donation(t):
+            md = _parse_md(t)
             if t.get("md_added"):
-                v.add_item(discord.ui.Button(label=f"{md} MD adăugate", emoji="✅",
+                lbl = f"{md} MD adăugate" if md else "MD adăugate"
+                v.add_item(discord.ui.Button(label=lbl, emoji="✅",
                            style=discord.ButtonStyle.secondary, custom_id="m2v2:addmd",
                            disabled=True, row=1))
             else:
-                v.add_item(discord.ui.Button(label=f"Adaugă {md} MD", emoji="💰",
+                lbl = f"Adaugă {md} MD" if md else "Adaugă MD"
+                v.add_item(discord.ui.Button(label=lbl, emoji="💰",
                            style=discord.ButtonStyle.success, custom_id="m2v2:addmd", row=1))
         # pe DONAȚII: butoane cu detaliile de plată (euro = Revolut, lei = IBAN)
         if t and _is_donation(t):
@@ -466,8 +549,6 @@ class Metin2TicketsV2(commands.Cog):
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:inforev", row=2))
             v.add_item(discord.ui.Button(label="Info IBAN (LEI)", emoji="🏦",
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:infoiban", row=2))
-        # ultimul rând
-        v.add_item(discord.ui.Button(label="Închide", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="m2v2:inchide", row=1))
         return v
 
     # ------------------------------------------------- creare ticket
@@ -704,35 +785,17 @@ class Metin2TicketsV2(commands.Cog):
             return await interaction.response.send_modal(ReplyModal(self, interaction.channel))
 
         if action == "addmd":
-            md = t.get("md")
-            if not _is_donation(t) or md in (None, "", 0, "0"):
+            if not _is_donation(t):
                 return await interaction.response.send_message(
-                    "Acest ticket n-are MD de adăugat.", ephemeral=True)
+                    "Butonul ăsta merge doar pe ticketele de donații.", ephemeral=True)
             if t.get("md_added"):
                 return await interaction.response.send_message(
                     "MD-urile au fost deja adăugate pentru acest ticket.", ephemeral=True)
-            char = t.get("character") or ""
-            if not cfg.get("api_base"):
-                return await interaction.response.send_message(
-                    "⚠️ Site-ul nu e conectat încă (API-ul lipsește) — nu pot adăuga MD automat.",
-                    ephemeral=True)
-            # RĂSPUNDEM ÎNTÂI, apoi trimitem la site/joc
-            await interaction.response.send_message(
-                f"💰 {interaction.user.mention} adaugă **{md} MD** pentru **{char or 'cont'}**...")
-            ok = await self._api_post(cfg, f"/tickets/{t.get('game_id')}/add_md", {
-                "md": md, "character": char, "by": str(interaction.user.id),
-                "site_ticket_id": t.get("site_ticket_id"), "payment_ref": t.get("payment_ref"),
-            })
-            if ok:
-                t["md_added"] = True
-                tickets[tid] = t
-                _set_tickets(guild.id, tickets)
-                await self._update_embed(interaction.channel, t)  # butonul devine „✅ adăugate"
-                await interaction.followup.send(f"✅ Am adăugat **{md} MD** în cont.")
-            else:
-                await interaction.followup.send(
-                    "⚠️ N-am putut adăuga MD pe site (verifică API-ul). Mai încearcă.")
-            return
+            # deschidem un mic formular de confirmare (sumă + cont), pre-completat
+            md_def = _parse_md(t)
+            char_def = t.get("character") or ""
+            return await interaction.response.send_modal(
+                AddMdModal(self, interaction.channel, t, md_def, char_def))
 
         if action in ("inforev", "infoiban"):
             if not _is_donation(t):
