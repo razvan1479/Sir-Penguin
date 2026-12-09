@@ -7,7 +7,8 @@
     .sub { color:var(--muted); font-size:13px; line-height:1.6; margin:0 0 4px; }
     label { display:block; font-weight:600; margin:18px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
     label:first-of-type { margin-top:0; }
-    input[type=text], select { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; box-sizing:border-box; }
+    input[type=text], select, textarea { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; box-sizing:border-box; }
+    textarea { resize:vertical; line-height:1.7; min-height:120px; }
     .toggle { display:flex; align-items:center; gap:10px; margin:16px 0; cursor:pointer; }
     .toggle input { width:18px; height:18px; accent-color:var(--accent); }
     .hint { color:var(--muted); font-size:12px; margin-top:6px; line-height:1.6; }
@@ -246,6 +247,10 @@
       <label>Comision (%)</label>
       <input type="text" name="rev_commission_pct" value="{{ rev_cfg.get('commission_pct', 0) }}" placeholder="0">
       <p class="hint">Revolut e transfer direct, deci implicit <b>0%</b> (net = suma întreagă). Pune alt procent doar dacă vrei să scazi un comision.</p>
+
+      <label>Prețuri pachete MD (MD → euro)</label>
+      <textarea name="md_prices" rows="11" spellcheck="false">{{ rev_prices_text }}</textarea>
+      <p class="hint">O linie per pachet, în forma <code>50 MD = €5.00</code>. Butonul „💰 Adaugă MD" folosește lista asta ca să știe ce sumă să înregistreze (ex. 100 MD → €10.00). Dacă apare un pachet care nu e în listă, botul ia suma din ticket. Schimbă aici dacă modifici prețurile pe site.</p>
 
       <button class="save" type="submit">💾 Salvează legătura Revolut</button>
     </form>

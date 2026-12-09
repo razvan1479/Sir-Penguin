@@ -25,8 +25,43 @@ from discord.ext import commands
 from utils import storage
 
 
+# Prețurile oficiale pentru pachetele de MD (MD -> euro). Folosite de butonul
+# „Adaugă MD" ca să știe ce sumă să înregistreze. Se pot schimba din dashboard.
+DEFAULT_MD_PRICES = {
+    "50": 5.0, "100": 10.0, "200": 20.0, "300": 30.0, "400": 40.0,
+    "500": 50.0, "600": 60.0, "700": 70.0, "800": 80.0,
+    "1100": 100.0, "2300": 200.0,
+}
+
+
 def _cfg(gid):
     return storage.get(gid, "revolut_cfg", {}) or {}
+
+
+def get_md_prices(gid):
+    """Întoarce maparea MD->preț (euro). Dacă n-ai setat nimic în dashboard,
+    folosește lista implicită de mai sus."""
+    p = _cfg(gid).get("md_prices")
+    if isinstance(p, dict) and p:
+        out = {}
+        for k, v in p.items():
+            kk = "".join(c for c in str(k) if c.isdigit())
+            try:
+                if kk:
+                    out[kk] = round(float(v), 2)
+            except (TypeError, ValueError):
+                continue
+        return out or dict(DEFAULT_MD_PRICES)
+    return dict(DEFAULT_MD_PRICES)
+
+
+def price_for_md(gid, md):
+    """Prețul (euro) pentru un număr de MD, după lista de prețuri. None dacă MD-ul
+    nu e în listă (atunci cel care cheamă poate încerca altă sursă pentru sumă)."""
+    if md in (None, "", 0, "0"):
+        return None
+    key = "".join(c for c in str(md) if c.isdigit())
+    return get_md_prices(gid).get(key)
 
 
 def _entries(gid):

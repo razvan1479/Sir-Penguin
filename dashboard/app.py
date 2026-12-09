@@ -2326,6 +2326,20 @@ def metin2v2(guild_id):
                 rcfg["commission_pct"] = max(0.0, min(float(rpct or 0), 100.0))
             except ValueError:
                 rcfg["commission_pct"] = 0.0
+            # tabelul de prețuri MD->euro (o linie per pachet: „50 MD = €5.00")
+            prices = {}
+            for line in (request.form.get("md_prices", "") or "").splitlines():
+                nums = re.findall(r"\d+(?:[.,]\d+)?", line.replace("€", ""))
+                if len(nums) >= 2:
+                    md_key = re.sub(r"\D", "", nums[0])
+                    try:
+                        price = round(float(nums[-1].replace(",", ".")), 2)
+                    except ValueError:
+                        continue
+                    if md_key:
+                        prices[md_key] = price
+            if prices:
+                rcfg["md_prices"] = prices
             storage.set(gid, "revolut_cfg", rcfg)
             return redirect(url_for("metin2v2", guild_id=guild_id, saved=1, tab="revolut"))
         if action == "rev_del":
@@ -2390,6 +2404,16 @@ def metin2v2(guild_id):
     rev_entries.reverse()  # cele mai noi primele
     rev_total = round(sum(float(e.get("net", 0)) for e in rev_raw.get("list", [])), 2)
     rev_brut = round(sum(float(e.get("amount", 0)) for e in rev_raw.get("list", [])), 2)
+    # lista de prețuri MD->euro, ca text editabil (o linie per pachet)
+    try:
+        from cogs.donatii_revolut import get_md_prices
+        _prices = get_md_prices(gid)
+    except Exception:
+        _prices = {"50": 5.0, "100": 10.0, "200": 20.0, "300": 30.0, "400": 40.0,
+                   "500": 50.0, "600": 60.0, "700": 70.0, "800": 80.0,
+                   "1100": 100.0, "2300": 200.0}
+    rev_prices_text = "\n".join(
+        f"{k} MD = €{v:.2f}" for k, v in sorted(_prices.items(), key=lambda kv: int(kv[0])))
     return render_template("metin2v2.html", guild_id=guild_id, cfg=cfg,
                            roles=[r for r in roles.get("list", []) if not r.get("default")],
                            text_channels=_ch.get("texts", []),
@@ -2398,6 +2422,7 @@ def metin2v2(guild_id):
                            rev_cfg=rev_cfg, rev_entries=rev_entries,
                            rev_total=rev_total, rev_brut=rev_brut,
                            rev_count=len(rev_raw.get("list", [])),
+                           rev_prices_text=rev_prices_text,
                            section="metin2v2", saved=request.args.get("saved"),
                            tab=request.args.get("tab"),
                            forum=request.args.get("forum"), test=request.args.get("test"))

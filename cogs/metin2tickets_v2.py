@@ -430,7 +430,13 @@ class Metin2TicketsV2(commands.Cog):
                 t["character"] = char
             # înregistrăm automat și donația pe pagina ta (ca /revolut suma)
             rev_line = ""
-            eur = _parse_eur(t)
+            try:
+                from cogs import donatii_revolut
+                # prețul vine din lista oficială MD->euro; dacă MD-ul nu e în listă,
+                # cădem pe suma din ticket (câmpul «eur» sau din titlu)
+                eur = donatii_revolut.price_for_md(guild.id, md) or _parse_eur(t)
+            except Exception:
+                eur = _parse_eur(t)
             if eur and not t.get("revolut_entry_id"):
                 try:
                     from cogs import donatii_revolut
