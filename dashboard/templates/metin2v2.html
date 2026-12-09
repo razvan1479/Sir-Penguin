@@ -24,6 +24,12 @@
     .picklist label.pl { display:flex; align-items:center; gap:9px; padding:7px 9px; border-radius:6px; margin:0; font-size:14px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--text); cursor:pointer; }
     .picklist label.pl:hover { background:rgba(255,255,255,.05); }
     .picklist input { width:16px; height:16px; accent-color:var(--accent); flex:none; }
+    .tabbar { display:flex; gap:10px; margin-bottom:22px; }
+    .tabbtn { flex:1; background:var(--input); color:var(--muted); border:1px solid var(--glass-border); padding:13px; border-radius:10px; font-weight:600; cursor:pointer; font-size:14px; font-family:inherit; transition:all .12s; }
+    .tabbtn:hover { color:var(--text); }
+    .tabbtn.active { background:var(--accent); color:#fff; border-color:transparent; }
+    .tabpane { display:none; }
+    .tabpane.active { display:block; }
 {% endblock %}
 
 {% block content %}
@@ -42,6 +48,13 @@
 
   <form class="panel" method="POST">
     <input type="hidden" name="action" value="save">
+
+    <div class="tabbar">
+      <button type="button" class="tabbtn active" data-tab="tickete">🎫 Tickete</button>
+      <button type="button" class="tabbtn" data-tab="donatii">💝 Donații (acces separat)</button>
+    </div>
+
+    <div id="tab-tickete" class="tabpane active">
 
     <label class="toggle">
       <input type="checkbox" name="enabled" {% if cfg.get('enabled') %}checked{% endif %}>
@@ -117,6 +130,25 @@
     <p class="hint">Numele helperului rămâne vizibil pe Discord (echipa vede cine a răspuns). Notița arată că spre joc mesajul pleacă anonim ca „Suport". Dacă o oprești, nu mai apare nicio linie.</p>
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+      <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
+      <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>
+    </div>
+
+    <label>API base (adresa serverului tău)</label>
+    <input type="text" name="api_base" value="{{ cfg.get('api_base','') }}" placeholder="https://jocul-tau.ro/api">
+
+    <label>API token</label>
+    <input type="text" name="api_token" value="" placeholder="{% if cfg.get('api_token') %}••••••• (lasă gol ca să păstrezi tokenul actual){% else %}tokenul secret{% endif %}">
+    <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește.</p>
+
+    <label>Interval verificare (secunde)</label>
+    <input type="text" name="poll_seconds" value="{{ cfg.get('poll_seconds', 10) }}" placeholder="10">
+
+    </div><!-- /tab-tickete -->
+
+    <div id="tab-donatii" class="tabpane">
+
+    <div style="margin:0 0 4px">
       <h3 style="font-size:15px">💝 Donații (acces separat)</h3>
       <p class="sub">Ticketele cu categoria <b>„Donații"</b> merg într-un forum separat, pe care <b>helperii NU-l văd</b> — doar rolurile alese aici (plus adminii). Așa donațiile rămân private.</p>
     </div>
@@ -145,12 +177,12 @@
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">💶 Detalii de plată (butoane pe ticketele de donații)</h3>
-      <p class="sub">Pe ticketele de donații apar două butoane: <b>💶 Info Revolut (EUR)</b> și <b>🏦 Info IBAN (LEI)</b>. La apăsare, botul trimite datele de plată în tichet și jucătorului în joc. Valorile de aici sunt cele trimise.</p>
+      <p class="sub">Pe ticketele de donații apar două butoane: <b>💶 Rev TAG</b> și <b>🏦 Info IBAN (LEI)</b>. La apăsare, botul trimite datele de plată în tichet și jucătorului în joc. Valorile de aici sunt cele trimise.</p>
     </div>
 
     <label>Tag Revolut (pentru EUR)</label>
     <input type="text" name="revolut_tag" value="{{ cfg.get('revolut_tag','@razvanajf5') }}" placeholder="@razvanajf5">
-    <p class="hint">Apare la butonul „💶 Info Revolut (EUR)".</p>
+    <p class="hint">Apare la butonul „💶 Rev TAG".</p>
 
     <label>Nume titular cont (pentru IBAN / LEI)</label>
     <input type="text" name="iban_name" value="{{ cfg.get('iban_name','Stoica Razvan') }}" placeholder="Stoica Razvan">
@@ -159,20 +191,7 @@
     <input type="text" name="iban" value="{{ cfg.get('iban','RO46REVO0000118406265445') }}" placeholder="RO46REVO0000118406265445">
     <p class="hint">Numele + IBAN-ul apar la butonul „🏦 Info IBAN (LEI)".</p>
 
-    <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
-      <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
-      <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>
-    </div>
-
-    <label>API base (adresa serverului tău)</label>
-    <input type="text" name="api_base" value="{{ cfg.get('api_base','') }}" placeholder="https://jocul-tau.ro/api">
-
-    <label>API token</label>
-    <input type="text" name="api_token" value="" placeholder="{% if cfg.get('api_token') %}••••••• (lasă gol ca să păstrezi tokenul actual){% else %}tokenul secret{% endif %}">
-    <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește.</p>
-
-    <label>Interval verificare (secunde)</label>
-    <input type="text" name="poll_seconds" value="{{ cfg.get('poll_seconds', 10) }}" placeholder="10">
+    </div><!-- /tab-donatii -->
 
     <button class="save" type="submit">💾 Salvează</button>
   </form>
@@ -193,7 +212,24 @@
     <p class="hint" style="margin-top:14px">
       <b>Comandă (pentru echipă, pe server):</b><br>
       <code>/ticket nou</code> — deschide manual un ticket (alegi categoria, apoi completezi caracter/nivel/canal/hartă).<br><br>
-      <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (în joc ca „Suport") · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat · 🔒 Închide.
+      <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (în joc ca „Suport") · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat.<br>
+      <b>În plus, pe ticketele de donații:</b> 💰 Adaugă MD · 💶 Rev TAG · 🏦 Info IBAN (LEI).
     </p>
   </div>
+
+  <script>
+  (function(){
+    var btns = document.querySelectorAll('.tabbtn');
+    var panes = document.querySelectorAll('.tabpane');
+    btns.forEach(function(b){
+      b.addEventListener('click', function(){
+        btns.forEach(function(x){ x.classList.remove('active'); });
+        panes.forEach(function(x){ x.classList.remove('active'); });
+        b.classList.add('active');
+        var p = document.getElementById('tab-' + b.getAttribute('data-tab'));
+        if (p) p.classList.add('active');
+      });
+    });
+  })();
+  </script>
 {% endblock %}

@@ -149,6 +149,26 @@ def _parse_md(t):
     return None
 
 
+def _parse_eur(t):
+    """Scoate suma în euro a donației: întâi din câmpul «eur», altfel din titlu/descriere
+    (ex: «10.0 EUR» / «10€»). None dacă nu găsește."""
+    if not isinstance(t, dict):
+        return None
+    raw = t.get("eur")
+    if raw not in (None, "", 0, "0"):
+        try:
+            return round(float(str(raw).replace(",", ".").strip()), 2)
+        except ValueError:
+            m = re.search(r"\d+(?:[.,]\d+)?", str(raw))
+            if m:
+                return round(float(m.group(0).replace(",", ".")), 2)
+    text = f"{t.get('title') or ''} {t.get('description') or ''}"
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:EUR|€|euro)", text, re.IGNORECASE)
+    if m:
+        return round(float(m.group(1).replace(",", ".")), 2)
+    return None
+
+
 def _donation_ids(cfg):
     return [str(x) for x in (cfg.get("donation_role_ids") or [])]
 
@@ -408,11 +428,33 @@ class Metin2TicketsV2(commands.Cog):
             t["md_added"] = True
             if char:
                 t["character"] = char
+            # înregistrăm automat și donația pe pagina ta (ca /revolut suma)
+            rev_line = ""
+            eur = _parse_eur(t)
+            if eur and not t.get("revolut_entry_id"):
+                try:
+                    from cogs import donatii_revolut
+                    method = t.get("method") or "Revolut"
+                    note = t.get("payment_ref") or f"Ticket #{t.get('num')} · {char}".strip(" ·")
+                    entry, sent = await donatii_revolut.record_donation(
+                        guild.id, self.session, eur, method=method, note=note,
+                        by=str(interaction.user), by_id=str(interaction.user.id))
+                    t["revolut_entry_id"] = entry["id"]
+                    if sent is True:
+                        rev_line = f"\n💝 Donație înregistrată pe pagina ta: **€{entry['amount']:.2f}** ({method})."
+                    elif sent is False:
+                        rev_line = (f"\n💝 Donația (**€{entry['amount']:.2f}**) a fost salvată în bot, dar "
+                                    f"n-am putut-o trimite pe pagina de donații (verifică API-ul Revolut în dashboard).")
+                    else:
+                        rev_line = (f"\n💝 Donația (**€{entry['amount']:.2f}**) a fost salvată în bot. "
+                                    f"(Pagina de donații nu e conectată încă — pune API-ul la Donații Revolut în dashboard.)")
+                except Exception:
+                    rev_line = "\n⚠️ MD adăugate, dar n-am putut înregistra donația pe pagină (eroare internă)."
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
             await self._update_embed(thread, t)  # butonul devine „✅ adăugate"
             await interaction.followup.send(
-                f"✅ Am adăugat **{md} MD** în contul **{char or '—'}**.")
+                f"✅ Am adăugat **{md} MD** în contul **{char or '—'}**." + rev_line)
         else:
             await interaction.followup.send(
                 "⚠️ N-am putut adăuga MD pe site (verifică API-ul). Mai încearcă.")
@@ -545,7 +587,7 @@ class Metin2TicketsV2(commands.Cog):
                            style=discord.ButtonStyle.success, custom_id="m2v2:addmd", row=1))
         # pe DONAȚII: butoane cu detaliile de plată (euro = Revolut, lei = IBAN)
         if t and _is_donation(t):
-            v.add_item(discord.ui.Button(label="Info Revolut (EUR)", emoji="💶",
+            v.add_item(discord.ui.Button(label="Rev TAG", emoji="💶",
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:inforev", row=2))
             v.add_item(discord.ui.Button(label="Info IBAN (LEI)", emoji="🏦",
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:infoiban", row=2))

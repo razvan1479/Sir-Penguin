@@ -45,6 +45,55 @@ def _can_use(member, cfg):
     return bool(rid and str(rid) in {str(r.id) for r in getattr(member, "roles", [])})
 
 
+async def _post_site_session(session, cfg, payload):
+    """POST la pagina de donații. Întoarce True/False, sau None dacă API-ul nu e
+    configurat (atunci se lucrează doar local). Versiune la nivel de modul, ca s-o
+    poată folosi și alte cog-uri (ex. butonul «Adaugă MD» din tickete v2)."""
+    base = (cfg.get("api_base") or "").strip()
+    if not base or session is None:
+        return None
+    headers = {"Content-Type": "application/json"}
+    if cfg.get("api_token"):
+        headers["Authorization"] = f"Bearer {cfg['api_token']}"
+    try:
+        async with session.post(base, json=payload, headers=headers,
+                                timeout=aiohttp.ClientTimeout(total=15)) as r:
+            return r.status < 300
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return False
+
+
+async def record_donation(gid, session, amount, *, method="Revolut", note="",
+                          by="", by_id="", entry_id=None):
+    """Înregistrează o donație: o salvează local în «revolut_entries» ȘI o trimite pe
+    pagina de donații (dacă API-ul e pus). Reutilizată de comanda /revolut ȘI de
+    butonul «Adaugă MD» din tickete v2. Întoarce (entry, sent) cu sent True/False/None.
+
+    `amount` e suma în euro. Comisionul (commission_pct din revolut_cfg) se aplică la fel
+    ca la /revolut, deci totalul rămâne consistent indiferent de unde vine donația."""
+    cfg = _cfg(gid)
+    pct = float(cfg.get("commission_pct", 0) or 0)
+    amount = round(float(amount), 2)
+    net = round(amount * (1 - pct / 100.0), 2)
+    note = (note or "").strip()
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    entry = {
+        "id": entry_id or uuid.uuid4().hex[:12],
+        "amount": amount, "net": net, "commission_pct": pct,
+        "note": note, "by": by, "by_id": by_id, "created_at": now,
+        "method": method,
+    }
+    ents = _entries(gid)
+    ents.setdefault("list", []).append(entry)
+    _set_entries(gid, ents)
+    sent = await _post_site_session(session, cfg, {
+        "action": "add", "id": entry["id"], "method": method,
+        "amount": amount, "net": net, "commission_pct": pct,
+        "note": note, "by": by, "created_at": now,
+    })
+    return entry, sent
+
+
 class RevolutDonatii(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
