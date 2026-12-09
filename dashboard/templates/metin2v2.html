@@ -252,6 +252,20 @@
       <textarea name="md_prices" rows="11" spellcheck="false">{{ rev_prices_text }}</textarea>
       <p class="hint">O linie per pachet, în forma <code>50 MD = €5.00</code>. Butonul „💰 Adaugă MD" folosește lista asta ca să știe ce sumă să înregistreze (ex. 100 MD → €10.00). Dacă apare un pachet care nu e în listă, botul ia suma din ticket. Schimbă aici dacă modifici prețurile pe site.</p>
 
+      <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+        <h3 style="font-size:15px">🎉 Happy Hour (MD bonus)</h3>
+        <p class="sub">Când e activ, jucătorul primește cu X% mai multe MD — <b>banii (donația) rămân pe suma plătită</b>. Ex: la 100 MD plătiți, cu 20% → intră 120 MD în cont, dar donația e tot €10. Se aplică automat când apeși „💰 Adaugă MD".</p>
+      </div>
+
+      <label class="toggle">
+        <input type="checkbox" name="happy_hour" {% if rev_cfg.get('happy_hour') %}checked{% endif %}>
+        <span>Happy Hour activ acum</span>
+      </label>
+
+      <label>Bonus Happy Hour (%)</label>
+      <input type="text" name="happy_pct" value="{{ rev_cfg.get('happy_pct', 20) }}" placeholder="20">
+      <p class="hint">Cât la sută MD în plus primește jucătorul cât timp Happy Hour e activ. Pui <code>20</code> = cu 20% mai multe MD. Îl lași activ cât ține promoția, apoi debifezi „Happy Hour activ" și salvezi.</p>
+
       <button class="save" type="submit">💾 Salvează legătura Revolut</button>
     </form>
 

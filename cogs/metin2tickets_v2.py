@@ -414,32 +414,69 @@ class Metin2TicketsV2(commands.Cog):
         md = int(md_clean)
         if not cfg.get("api_base"):
             return await interaction.response.send_message(
-                "⚠️ Site-ul nu e conectat încă (API-ul lipsește) — nu pot adăuga MD automat.",
+                "⚠️ Site-ul nu e conectat încă (API-ul jocului lipsește) — nu pot adăuga MD automat.",
                 ephemeral=True)
-        # RĂSPUNDEM ÎNTÂI, apoi trimitem la site
+        # Happy Hour: jucătorul primește cu X% mai multe MD. Prețul/donația rămân pe
+        # md-ul PLĂTIT (md); în joc intră md + bonusul.
+        bonus_md = 0
+        hh_pct = 0.0
+        try:
+            from cogs import donatii_revolut
+            hh_active, hh_pct = donatii_revolut.happy_hour(guild.id)
+            if hh_active and hh_pct > 0:
+                bonus_md = int(round(md * hh_pct / 100.0))
+        except Exception:
+            bonus_md = 0
+        total_md = md + bonus_md
+
+        # RĂSPUNDEM ÎNTÂI (ca să nu apară «nu a răspuns la timp»)
+        _preview = (f"{md} MD + {bonus_md} bonus = {total_md} MD" if bonus_md else f"{md} MD")
         await interaction.response.send_message(
-            f"💰 {interaction.user.mention} adaugă **{md} MD** pentru **{char or 'cont'}**...")
+            f"💰 {interaction.user.mention} adaugă **{_preview}** pentru **{char or 'cont'}**...")
+
+        # Adăugăm MD în joc (md + bonus). Donația o înregistrăm DOAR dacă MD-urile au
+        # intrat cu adevărat (așa nu rămâne o donație fără MD date și invers).
         ok = await self._api_post(cfg, f"/tickets/{t.get('game_id')}/add_md", {
-            "md": md, "character": char, "by": str(interaction.user.id),
+            "md": total_md, "paid_md": md, "bonus_md": bonus_md,
+            "character": char, "by": str(interaction.user.id),
             "site_ticket_id": t.get("site_ticket_id"), "payment_ref": t.get("payment_ref"),
         })
-        if ok:
-            t["md"] = md
-            t["md_added"] = True
-            if char:
-                t["character"] = char
-            # înregistrăm automat și donația pe pagina ta (ca /revolut suma)
-            rev_line = ""
+        if not ok:
+            return await interaction.followup.send(
+                "⚠️ N-am putut adăuga MD în joc (verifică API-ul jocului). "
+                "Donația NU a fost înregistrată. Mai încearcă.")
+
+        t["md"] = md            # md-ul plătit (pentru preț/donație)
+        t["md_bonus"] = bonus_md
+        t["md_given"] = total_md
+        t["md_added"] = True
+        if char:
+            t["character"] = char
+
+        # anunțăm jucătorul (în tichet + în joc ca «Suport») că i s-au adăugat MD
+        if bonus_md:
+            player_msg = (f"✅ Happy Hour! Cele **{md} MD** + **{bonus_md} MD** bonus "
+                          f"({int(hh_pct)}%) = **{total_md} MD** au fost adăugate în contul tău"
+                          f"{(' ' + char) if char else ''}. Mulțumim pentru donație! 💜")
+        else:
+            player_msg = (f"✅ Cele **{md} MD** au fost adăugate în contul tău"
+                          f"{(' ' + char) if char else ''}. Mulțumim pentru donație! 💜")
+        try:
+            await thread.send(embed=discord.Embed(
+                description=player_msg, color=discord.Color(0x2ECC71)))
+        except discord.HTTPException:
+            pass
+        await self._send_to_game(guild, t, player_msg)
+
+        # înregistrăm donația (la tine + pe pagina de donații) — pentru că MD-urile au intrat
+        rev_line = ""
+        if not t.get("revolut_entry_id"):
             try:
                 from cogs import donatii_revolut
                 # prețul vine din lista oficială MD->euro; dacă MD-ul nu e în listă,
                 # cădem pe suma din ticket (câmpul «eur» sau din titlu)
                 eur = donatii_revolut.price_for_md(guild.id, md) or _parse_eur(t)
-            except Exception:
-                eur = _parse_eur(t)
-            if eur and not t.get("revolut_entry_id"):
-                try:
-                    from cogs import donatii_revolut
+                if eur:
                     method = t.get("method") or "Revolut"
                     note = t.get("payment_ref") or f"Ticket #{t.get('num')} · {char}".strip(" ·")
                     entry, sent = await donatii_revolut.record_donation(
@@ -447,23 +484,26 @@ class Metin2TicketsV2(commands.Cog):
                         by=str(interaction.user), by_id=str(interaction.user.id))
                     t["revolut_entry_id"] = entry["id"]
                     if sent is True:
-                        rev_line = f"\n💝 Donație înregistrată pe pagina ta: **€{entry['amount']:.2f}** ({method})."
+                        rev_line = f"\n💝 Donație înregistrată la tine **și** pe pagina de donații: **€{entry['amount']:.2f}** ({method})."
                     elif sent is False:
-                        rev_line = (f"\n💝 Donația (**€{entry['amount']:.2f}**) a fost salvată în bot, dar "
-                                    f"n-am putut-o trimite pe pagina de donații (verifică API-ul Revolut în dashboard).")
+                        rev_line = (f"\n💝 Donația **€{entry['amount']:.2f}** e salvată la tine (apare în dashboard), dar "
+                                    f"n-a ajuns pe pagina de donații — verifică adresa/token-ul din tab-ul «Donații Revolut».")
                     else:
-                        rev_line = (f"\n💝 Donația (**€{entry['amount']:.2f}**) a fost salvată în bot. "
-                                    f"(Pagina de donații nu e conectată încă — pune API-ul la Donații Revolut în dashboard.)")
-                except Exception:
-                    rev_line = "\n⚠️ MD adăugate, dar n-am putut înregistra donația pe pagină (eroare internă)."
-            tickets[tid] = t
-            _set_tickets(guild.id, tickets)
-            await self._update_embed(thread, t)  # butonul devine „✅ adăugate"
-            await interaction.followup.send(
-                f"✅ Am adăugat **{md} MD** în contul **{char or '—'}**." + rev_line)
-        else:
-            await interaction.followup.send(
-                "⚠️ N-am putut adăuga MD pe site (verifică API-ul). Mai încearcă.")
+                        rev_line = (f"\n💝 Donația **€{entry['amount']:.2f}** e salvată la tine (apare în dashboard). "
+                                    f"Pagina de donații nu e conectată încă — pune API-ul în tab-ul «Donații Revolut».")
+                else:
+                    rev_line = (f"\n⚠️ MD adăugate, dar n-am găsit prețul pentru **{md} MD** în lista de prețuri — "
+                                f"adaug donația manual cu `/revolut` sau pune prețul în dashboard.")
+            except Exception:
+                rev_line = "\n⚠️ MD adăugate, dar n-am putut înregistra donația (eroare internă)."
+
+        tickets[tid] = t
+        _set_tickets(guild.id, tickets)
+        await self._update_embed(thread, t)  # butonul devine „✅ adăugate"
+        md_txt = (f"{total_md} MD (**{md}** + **{bonus_md}** bonus Happy Hour {int(hh_pct)}%)"
+                  if bonus_md else f"**{md} MD**")
+        await interaction.followup.send(
+            f"✅ Am adăugat {md_txt} în contul **{char or '—'}**." + rev_line)
 
     def _payment_text(self, cfg, kind):
         """Textul cu detaliile de plată (euro = Revolut, lei = IBAN). Valorile se pot

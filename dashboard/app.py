@@ -2340,6 +2340,13 @@ def metin2v2(guild_id):
                         prices[md_key] = price
             if prices:
                 rcfg["md_prices"] = prices
+            # Happy Hour (MD bonus): activ + procent
+            rcfg["happy_hour"] = request.form.get("happy_hour") == "on"
+            hp = request.form.get("happy_pct", "0").replace(",", ".")
+            try:
+                rcfg["happy_pct"] = max(0.0, min(float(hp or 0), 500.0))
+            except ValueError:
+                rcfg["happy_pct"] = 0.0
             storage.set(gid, "revolut_cfg", rcfg)
             return redirect(url_for("metin2v2", guild_id=guild_id, saved=1, tab="revolut"))
         if action == "rev_del":

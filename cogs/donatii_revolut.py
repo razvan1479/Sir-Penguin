@@ -64,6 +64,18 @@ def price_for_md(gid, md):
     return get_md_prices(gid).get(key)
 
 
+def happy_hour(gid):
+    """Întoarce (activ, procent_bonus) pentru Happy Hour. Când e activ, jucătorul
+    primește cu X% mai multe MD — banii (donația) rămân pe suma plătită."""
+    cfg = _cfg(gid)
+    active = bool(cfg.get("happy_hour"))
+    try:
+        pct = float(cfg.get("happy_pct", 0) or 0)
+    except (TypeError, ValueError):
+        pct = 0.0
+    return active, max(0.0, pct)
+
+
 def _entries(gid):
     return storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
 
