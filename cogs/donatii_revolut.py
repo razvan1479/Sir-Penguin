@@ -78,6 +78,9 @@ class RevolutDonatii(commands.Cog):
     @app_commands.describe(suma="Suma primită, în euro (ex: 10 sau 12.5)",
                            nota="Optional: referinta (apare pe site la Referinta)")
     async def revolut(self, interaction: discord.Interaction, suma: float, nota: str = ""):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "Comanda merge doar pe server, nu în DM.", ephemeral=True)
         cfg = _cfg(interaction.guild_id)
         if not _can_use(interaction.user, cfg):
             return await interaction.response.send_message(
@@ -130,6 +133,9 @@ class RevolutDonatii(commands.Cog):
     @app_commands.command(name="revolut_scoate",
                           description="Scoate ultima donație Revolut (dacă ai greșit) — și de pe site")
     async def revolut_scoate(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            return await interaction.response.send_message(
+                "Comanda merge doar pe server, nu în DM.", ephemeral=True)
         cfg = _cfg(interaction.guild_id)
         if not _can_use(interaction.user, cfg):
             return await interaction.response.send_message(

@@ -78,11 +78,16 @@ class RenameModal(discord.ui.Modal, title="Redenumește canalul"):
         self.cog = cog
 
     async def on_submit(self, interaction: discord.Interaction):
+        # RĂSPUNDEM ÎNTÂI (defer): redenumirea de canal e limitată de Discord
+        # (2/10min) și la limită AȘTEAPTĂ — fără defer, interacțiunea ar expira.
+        await interaction.response.defer(ephemeral=True)
         try:
             await interaction.channel.edit(name=str(self.nume.value).strip()[:100])
-            await interaction.response.send_message("✅ Am redenumit canalul.", ephemeral=True)
+            await interaction.followup.send("✅ Am redenumit canalul.", ephemeral=True)
         except discord.HTTPException:
-            await interaction.response.send_message("Nu am putut redenumi (rate limit?).", ephemeral=True)
+            await interaction.followup.send(
+                "Nu am putut redenumi acum (Discord limitează redenumirile la 2/10 min). "
+                "Mai încearcă peste câteva minute.", ephemeral=True)
 
 
 class LimitModal(discord.ui.Modal, title="Limită de locuri"):

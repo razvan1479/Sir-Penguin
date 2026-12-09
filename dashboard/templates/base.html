@@ -83,44 +83,54 @@
       <a class="nav {% if section=='home' %}active{% endif %}" href="/home/{{ guild_id }}"><span class="ic">🏠</span> Acasă</a>
       <a class="nav {% if section=='comenzi' %}active{% endif %}" href="/comenzi/{{ guild_id }}"><span class="ic">📖</span> Toate comenzile</a>
 
-      <p class="side-title">⚙️ General</p>
+      <p class="side-title">⚙️ Setări</p>
       <a class="nav {% if section=='permissions' %}active{% endif %}" href="/permissions/{{ guild_id }}"><span class="ic">🔑</span> Permisiuni</a>
-      <a class="nav {% if section=='welcome' %}active{% endif %}" href="/guild/{{ guild_id }}"><span class="ic">👋</span> Bun venit</a>
-      <a class="nav {% if section=='goodbye' %}active{% endif %}" href="/goodbye/{{ guild_id }}"><span class="ic">🚪</span> Ramas bun</a>
+      <a class="nav {% if section=='notifications' %}active{% endif %}" href="/notifications/{{ guild_id }}"><span class="ic">🔔</span> Notificări</a>
       <a class="nav {% if section=='embeds' %}active{% endif %}" href="/embeds/{{ guild_id }}"><span class="ic">🧩</span> Embed builder</a>
-      <a class="nav {% if section=='notifications' %}active{% endif %}" href="/notifications/{{ guild_id }}"><span class="ic">🔔</span> Notificari</a>
+
+      <p class="side-title">👋 Membri</p>
+      <a class="nav {% if section=='welcome' %}active{% endif %}" href="/guild/{{ guild_id }}"><span class="ic">👋</span> Bun venit</a>
+      <a class="nav {% if section=='goodbye' %}active{% endif %}" href="/goodbye/{{ guild_id }}"><span class="ic">🚪</span> Rămas bun</a>
       <a class="nav {% if section=='newacc' %}active{% endif %}" href="/conturinoi/{{ guild_id }}"><span class="ic">🆕</span> Conturi noi</a>
 
-      <p class="side-title">📨 Invitatii</p>
-      <a class="nav {% if section=='leaderboard' %}active{% endif %}" href="/leaderboard/{{ guild_id }}"><span class="ic">🏆</span> Leaderboard</a>
-      <a class="nav {% if section=='invitelog' %}active{% endif %}" href="/invitelog/{{ guild_id }}"><span class="ic">📜</span> Jurnal invitatii</a>
-      <a class="nav {% if section=='surse' %}active{% endif %}" href="/surse/{{ guild_id }}"><span class="ic">🔗</span> Surse invite</a>
-      <a class="nav {% if section=='contest' %}active{% endif %}" href="/contest/{{ guild_id }}"><span class="ic">🏁</span> Concurs invite</a>
-
-      <p class="side-title">🛠️ Management</p>
-      <a class="nav {% if section=='tickets' %}active{% endif %}" href="/tickets/{{ guild_id }}"><span class="ic">🎫</span> Tickete</a>
-      <a class="nav {% if section=='helperapp' %}active{% endif %}" href="/helperapp/{{ guild_id }}"><span class="ic">🛡️</span> Cereri Helper</a>
-      <a class="nav {% if section=='automod' %}active{% endif %}" href="/automod/{{ guild_id }}"><span class="ic">🚫</span> Automod</a>
-      <a class="nav {% if section=='reminders' %}active{% endif %}" href="/reminders/{{ guild_id }}"><span class="ic">⏰</span> Remindere</a>
-      <a class="nav {% if section=='metin2' %}active{% endif %}" href="/metin2/{{ guild_id }}"><span class="ic">🎮</span> Metin2 tickete</a>
-      <a class="nav {% if section=='metin2v2' %}active{% endif %}" href="/metin2v2/{{ guild_id }}"><span class="ic">🎫</span> Metin2 tickete v2</a>
-      <a class="nav {% if section=='revolut' %}active{% endif %}" href="/revolut/{{ guild_id }}"><span class="ic">💝</span> Donații Revolut</a>
-      <a class="nav {% if section=='massrole' %}active{% endif %}" href="/massrole/{{ guild_id }}"><span class="ic">🎭</span> Roluri in masa</a>
-      <a class="nav {% if section=='cleanup' %}active{% endif %}" href="/cleanup/{{ guild_id }}"><span class="ic">🧹</span> Curatare mesaje</a>
-      <a class="nav {% if section=='massdm' %}active{% endif %}" href="/massdm/{{ guild_id }}"><span class="ic">✉️</span> Mesaje DM</a>
-      <a class="nav {% if section=='tempvoice' %}active{% endif %}" href="/tempvoice/{{ guild_id }}"><span class="ic">🔊</span> Voice temporar</a>
-      <a class="nav {% if section=='stickers' %}active{% endif %}" href="/stickers/{{ guild_id }}"><span class="ic">🩹</span> Stickere</a>
-      <a class="nav {% if section=='giveaway' %}active{% endif %}" href="/giveaway/{{ guild_id }}"><span class="ic">🎁</span> Giveaway</a>
+      <p class="side-title">🎭 Roluri</p>
+      <a class="nav {% if section=='massrole' %}active{% endif %}" href="/massrole/{{ guild_id }}"><span class="ic">🎭</span> Roluri în masă</a>
       <a class="nav {% if section=='rankup' %}active{% endif %}" href="/rankup/{{ guild_id }}"><span class="ic">⏫</span> Rank-uri auto</a>
-      <a class="nav {% if section=='backups' %}active{% endif %}" href="/backups/{{ guild_id }}"><span class="ic">💾</span> Backup server</a>
-
-      <p class="side-title">🎮 Distractie</p>
-      <a class="nav {% if section=='game' %}active{% endif %}" href="/game/{{ guild_id }}"><span class="ic">🎲</span> Joc numere</a>
-      <a class="nav {% if section=='rps' %}active{% endif %}" href="/rps/{{ guild_id }}"><span class="ic">✊</span> Piatra-foarfeca</a>
       <a class="nav {% if section=='kingdoms' %}active{% endif %}" href="/kingdoms/{{ guild_id }}"><span class="ic">🏰</span> Alege regatul</a>
       <a class="nav {% if section=='colors' %}active{% endif %}" href="/culori/{{ guild_id }}"><span class="ic">🎨</span> Culori la nume</a>
 
-      <p class="side-title">🧪 Unelte</p>
+      <p class="side-title">📨 Invitații</p>
+      <a class="nav {% if section=='leaderboard' %}active{% endif %}" href="/leaderboard/{{ guild_id }}"><span class="ic">🏆</span> Leaderboard</a>
+      <a class="nav {% if section=='invitelog' %}active{% endif %}" href="/invitelog/{{ guild_id }}"><span class="ic">📜</span> Jurnal invitații</a>
+      <a class="nav {% if section=='surse' %}active{% endif %}" href="/surse/{{ guild_id }}"><span class="ic">🔗</span> Surse invite</a>
+      <a class="nav {% if section=='contest' %}active{% endif %}" href="/contest/{{ guild_id }}"><span class="ic">🏁</span> Concurs invite</a>
+
+      <p class="side-title">🎫 Tickete & suport</p>
+      <a class="nav {% if section=='tickets' %}active{% endif %}" href="/tickets/{{ guild_id }}"><span class="ic">🎫</span> Tickete</a>
+      <a class="nav {% if section=='helperapp' %}active{% endif %}" href="/helperapp/{{ guild_id }}"><span class="ic">🛡️</span> Cereri Helper</a>
+      <a class="nav {% if section=='metin2' %}active{% endif %}" href="/metin2/{{ guild_id }}"><span class="ic">🎮</span> Metin2 tickete</a>
+      <a class="nav {% if section=='metin2v2' %}active{% endif %}" href="/metin2v2/{{ guild_id }}"><span class="ic">🎫</span> Metin2 tickete v2</a>
+
+      <p class="side-title">🛡️ Moderare</p>
+      <a class="nav {% if section=='automod' %}active{% endif %}" href="/automod/{{ guild_id }}"><span class="ic">🚫</span> Automod</a>
+      <a class="nav {% if section=='cleanup' %}active{% endif %}" href="/cleanup/{{ guild_id }}"><span class="ic">🧹</span> Curățare mesaje</a>
+      <a class="nav {% if section=='reminders' %}active{% endif %}" href="/reminders/{{ guild_id }}"><span class="ic">⏰</span> Remindere</a>
+
+      <p class="side-title">🎉 Comunitate</p>
+      <a class="nav {% if section=='giveaway' %}active{% endif %}" href="/giveaway/{{ guild_id }}"><span class="ic">🎁</span> Giveaway</a>
+      <a class="nav {% if section=='tempvoice' %}active{% endif %}" href="/tempvoice/{{ guild_id }}"><span class="ic">🔊</span> Voice temporar</a>
+      <a class="nav {% if section=='stickers' %}active{% endif %}" href="/stickers/{{ guild_id }}"><span class="ic">🩹</span> Stickere</a>
+      <a class="nav {% if section=='massdm' %}active{% endif %}" href="/massdm/{{ guild_id }}"><span class="ic">✉️</span> Mesaje DM</a>
+
+      <p class="side-title">💰 Donații</p>
+      <a class="nav {% if section=='revolut' %}active{% endif %}" href="/revolut/{{ guild_id }}"><span class="ic">💝</span> Donații Revolut</a>
+
+      <p class="side-title">🎮 Distracție</p>
+      <a class="nav {% if section=='game' %}active{% endif %}" href="/game/{{ guild_id }}"><span class="ic">🎲</span> Joc numere</a>
+      <a class="nav {% if section=='rps' %}active{% endif %}" href="/rps/{{ guild_id }}"><span class="ic">✊</span> Piatră-foarfecă</a>
+
+      <p class="side-title">🗄️ Server</p>
+      <a class="nav {% if section=='backups' %}active{% endif %}" href="/backups/{{ guild_id }}"><span class="ic">💾</span> Backup server</a>
       <a class="nav {% if section=='wipe' %}active{% endif %}" href="/wipe/{{ guild_id }}"><span class="ic">💣</span> Șterge tot (wipe)</a>
     </aside>
 
