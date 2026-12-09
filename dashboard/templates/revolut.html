@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Donații Revolut · {{ meta.get('name','Server') }}{% endblock %}
+
+{% block extra_style %}
+    .panel { background:var(--card); border-radius:14px; padding:24px; margin-bottom:20px; }
+    h3 { margin:0 0 4px; font-size:18px; }
+    .sub { color:var(--muted); font-size:13px; line-height:1.6; margin:0 0 4px; }
+    label { display:block; font-weight:600; margin:18px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
+    label:first-of-type { margin-top:0; }
+    input[type=text], select { width:100%; padding:11px; border-radius:8px; border:none; background:var(--input); color:var(--text); font-size:14px; font-family:inherit; box-sizing:border-box; }
+    .hint { color:var(--muted); font-size:12px; margin-top:6px; line-height:1.6; }
+    .hint code { background:var(--input); padding:2px 6px; border-radius:4px; }
+    button.save { background:var(--accent); color:#fff; border:none; padding:13px 26px; border-radius:8px; font-weight:600; cursor:pointer; font-size:15px; margin-top:22px; width:100%; }
+    .saved { background:rgba(34,197,94,.12); border:1px solid rgba(34,197,94,.3); color:#4ade80; border-radius:10px; padding:11px 15px; margin-bottom:16px; font-size:14px; }
+    .stats { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-bottom:20px; }
+    @media (max-width:640px){ .stats { grid-template-columns:1fr; } }
+    .stat { background:var(--card); border-radius:12px; padding:18px 20px; }
+    .stat .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.3px; }
+    .stat .v { font-size:26px; font-weight:800; margin-top:6px; color:#4ade80; }
+    .stat .v.white { color:var(--text); }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th { text-align:left; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.3px; padding:8px 10px; border-bottom:1px solid var(--glass-border); }
+    td { padding:10px; border-bottom:1px solid rgba(255,255,255,.04); }
+    td.amt { font-weight:700; color:#4ade80; }
+    .delbtn { background:rgba(244,63,94,.12); color:#fb7185; border:1px solid rgba(244,63,94,.3); border-radius:7px; padding:5px 10px; font-size:12px; cursor:pointer; }
+    .note-box { background:rgba(80,120,255,.08); border:1px solid rgba(80,120,255,.25); border-radius:10px; padding:12px 15px; font-size:12.5px; color:#9fb8ff; line-height:1.7; margin-top:4px; }
+{% endblock %}
+
+{% block content %}
+  {% if saved %}<div class="saved">✓ Salvat!</div>{% endif %}
+
+  <div class="panel">
+    <h3>💝 Donații Revolut</h3>
+    <p class="sub">Pe server scrii <code>/revolut &lt;sumă&gt;</code> (opțional și o referință: <code>/revolut 10 VLN5GRWC</code>). Dacă lași gol, trimite doar suma; dacă pui referința, apare pe site la coloana „Referință". Botul salvează încasarea aici și, când conectezi site-ul, o trimite automat și în pagina de „Încasări din donații". Dacă greșești, o scoți cu <code>/revolut_scoate</code> (ultima) sau cu ✕ de mai jos — iese și de pe site.</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="k">Total (net)</div><div class="v">€{{ '%.2f'|format(total) }}</div></div>
+    <div class="stat"><div class="k">Total brut</div><div class="v white">€{{ '%.2f'|format(total_brut) }}</div></div>
+    <div class="stat"><div class="k">Nr. donații</div><div class="v white">{{ count }}</div></div>
+  </div>
+
+  <form class="panel" method="POST">
+    <input type="hidden" name="action" value="save">
+    <h3 style="font-size:15px">🔌 Legătura cu site-ul (pentru mai târziu)</h3>
+    <p class="sub">Când ai endpoint-ul pe velon.to, îl pui aici și de atunci fiecare <code>/revolut</code> se trimite automat și pe site. Până atunci, se salvează doar local (nu se pierde nimic).</p>
+
+    <label>Adresă API (endpoint care primește încasarea)</label>
+    <input type="text" name="api_base" value="{{ cfg.get('api_base','') }}" placeholder="ex: https://velon.to/api/incasari">
+
+    <label>Token API</label>
+    <input type="text" name="api_token" value="" placeholder="{% if cfg.get('api_token') %}••••••• (lasă gol ca să păstrezi tokenul){% else %}tokenul secret{% endif %}">
+    <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește.</p>
+
+    <label>Cine poate folosi /revolut (opțional)</label>
+    <select name="role_id">
+      <option value="">— doar Admin / Gestionează server —</option>
+      {% for r in roles %}
+      <option value="{{ r.id }}" {% if cfg.get('role_id')|string == r.id|string %}selected{% endif %}>{{ r.name }}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Adminii pot oricum. Dacă alegi un rol, și membrii cu acel rol pot folosi comanda.</p>
+
+    <label>Comision (%)</label>
+    <input type="text" name="commission_pct" value="{{ cfg.get('commission_pct', 0) }}" placeholder="0">
+    <p class="hint">Revolut e transfer direct, deci implicit <b>0%</b> (net = suma întreagă). Pune alt procent doar dacă vrei să scazi un comision.</p>
+
+    <button class="save" type="submit">💾 Salvează</button>
+  </form>
+
+  <div class="panel">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px">
+      <h3>📒 Încasări Revolut</h3>
+      {% if entries %}
+      <form method="POST" onsubmit="return confirm('Sigur ștergi TOATE încasările Revolut din bot? (nu afectează site-ul)')" style="margin:0">
+        <input type="hidden" name="action" value="clear">
+        <button class="delbtn" type="submit">🗑️ Golește tot</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if entries %}
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Data</th><th>Sumă</th><th>Net</th><th>Referință</th><th>De</th><th></th></tr></thead>
+      <tbody>
+        {% for idx, e in entries %}
+        <tr>
+          <td>{{ e.get('created_at','')[:16]|replace('T',' ') }}</td>
+          <td class="amt">€{{ '%.2f'|format(e.get('amount',0)) }}</td>
+          <td>€{{ '%.2f'|format(e.get('net',0)) }}{% if e.get('commission_pct') %} <span style="color:var(--muted)">(-{{ e.get('commission_pct') }}%)</span>{% endif %}</td>
+          <td>{{ e.get('note','') or '—' }}</td>
+          <td style="color:var(--muted)">{{ e.get('by','') }}</td>
+          <td>
+            <form method="POST" style="margin:0" onsubmit="return confirm('Ștergi această încasare?')">
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="idx" value="{{ idx }}">
+              <button class="delbtn" type="submit">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="sub">Încă nicio încasare. Scrie <code>/revolut 10</code> pe server ca să apară aici.</p>
+    {% endif %}
+    <div class="note-box">
+      ⓘ Când site-ul e conectat prin API, ștergerea de aici (✕ sau „Golește tot") scoate încasarea <b>și de pe site</b>. Cât timp API-ul nu e pus, se șterge doar din bot.
+    </div>
+  </div>
+{% endblock %}

@@ -1455,6 +1455,71 @@ def massdm(guild_id):
                            meta=storage.get(gid, "meta", {}), section="massdm")
 
 
+def _revolut_del_site(cfg, entry_id):
+    """Scoate o încasare Revolut și de pe site (dacă API-ul e configurat)."""
+    base = (cfg.get("api_base") or "").strip()
+    if not base or not entry_id:
+        return
+    headers = {"Content-Type": "application/json"}
+    if cfg.get("api_token"):
+        headers["Authorization"] = f"Bearer {cfg['api_token']}"
+    try:
+        http.post(base, json={"action": "delete", "id": entry_id, "method": "Revolut"},
+                  headers=headers, timeout=15)
+    except requests.RequestException:
+        pass
+
+
+@app.route("/revolut/<guild_id>", methods=["GET", "POST"])
+@guild_required
+def revolut(guild_id):
+    gid = int(guild_id)
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        cfg = storage.get(gid, "revolut_cfg", {}) or {}
+        if action == "save":
+            cfg["api_base"] = request.form.get("api_base", "").strip()
+            token = request.form.get("api_token", "").strip()
+            if token:  # gol = păstrăm tokenul existent
+                cfg["api_token"] = token
+            cfg["role_id"] = request.form.get("role_id") or None
+            pct = request.form.get("commission_pct", "0").replace(",", ".")
+            try:
+                cfg["commission_pct"] = max(0.0, min(float(pct or 0), 100.0))
+            except ValueError:
+                cfg["commission_pct"] = 0.0
+            storage.set(gid, "revolut_cfg", cfg)
+        elif action == "delete":
+            ents = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+            idx = _to_int(request.form.get("idx", ""))
+            lst = ents.get("list", [])
+            if idx is not None and 0 <= idx < len(lst):
+                removed = lst.pop(idx)
+                storage.set(gid, "revolut_entries", ents)
+                _revolut_del_site(cfg, removed.get("id"))  # scoatem și de pe site
+        elif action == "clear":
+            # scoatem și de pe site fiecare încasare (dacă API e conectat)
+            old = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+            for e in old.get("list", []):
+                _revolut_del_site(cfg, e.get("id"))
+            storage.set(gid, "revolut_entries", {"list": []})
+        return redirect(url_for("revolut", guild_id=guild_id, saved=1))
+
+    cfg = storage.get(gid, "revolut_cfg", {}) or {}
+    ents = storage.get(gid, "revolut_entries", {"list": []}) or {"list": []}
+    entries = list(enumerate(ents.get("list", [])))
+    entries.reverse()  # cele mai noi primele
+    total = round(sum(float(e.get("net", 0)) for e in ents.get("list", [])), 2)
+    total_brut = round(sum(float(e.get("amount", 0)) for e in ents.get("list", [])), 2)
+    roles = storage.get(gid, "roles", {}) or {}
+    return render_template("revolut.html", guild_id=guild_id, cfg=cfg,
+                           entries=entries, total=total, total_brut=total_brut,
+                           count=len(ents.get("list", [])),
+                           roles=roles.get("list", []),
+                           meta=storage.get(gid, "meta", {}),
+                           section="revolut", saved=request.args.get("saved"))
+
+
 def _ensure_ticket_panels(data):
     """Trece structura de tickete de la un panou unic la lista de panouri.
     Nu pierde nimic: panoul vechi + toate tipurile devin primul panou 'main'."""
