@@ -2392,6 +2392,11 @@ def metin2v2(guild_id):
         cfg["revolut_tag"] = request.form.get("revolut_tag", "").strip() or "@razvanajf5"
         cfg["iban_name"] = request.form.get("iban_name", "").strip() or "Stoica Razvan"
         cfg["iban"] = request.form.get("iban", "").strip() or "RO46REVO0000118406265445"
+        # endpoint separat pentru adăugarea de MD în contul jucătorului
+        cfg["md_api_base"] = request.form.get("md_api_base", "").strip()
+        md_tok = request.form.get("md_api_token", "").strip()
+        if md_tok:  # gol = păstrăm tokenul existent
+            cfg["md_api_token"] = md_tok
         # legătura cu jocul (același procedeu ca v1)
         cfg["api_base"] = request.form.get("api_base", "").strip()
         token = request.form.get("api_token", "").strip()

@@ -209,6 +209,18 @@
     <input type="text" name="iban" value="{{ cfg.get('iban','RO46REVO0000118406265445') }}" placeholder="RO46REVO0000118406265445">
     <p class="hint">Numele + IBAN-ul apar la butonul „🏦 Info IBAN (LEI)".</p>
 
+    <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+      <h3 style="font-size:15px">🔌 Legătura cu site-ul pentru MD (adăugare automată în cont)</h3>
+      <p class="sub">Endpoint-ul care <b>bagă MD-urile în contul jucătorului</b> când apeși „💰 Adaugă MD". E separat de API-ul de tickete (tab-ul Tickete) și de pagina de donații. Dacă le lași goale, botul folosește API-ul jocului de la tab-ul Tickete.</p>
+    </div>
+
+    <label>API base MD (adresa care primește adăugarea de MD)</label>
+    <input type="text" name="md_api_base" value="{{ cfg.get('md_api_base','') }}" placeholder="ex: https://velon.to/forge/api/md">
+
+    <label>API token MD</label>
+    <input type="text" name="md_api_token" value="" placeholder="{% if cfg.get('md_api_token') %}••••••• (lasă gol ca să păstrezi tokenul){% else %}tokenul secret{% endif %}">
+    <p class="hint">Lași gol = păstrează tokenul salvat. Scrii ceva = îl înlocuiește. Botul trimite <code>POST {{ '{base}' }}/tickets/&lt;id&gt;/add_md</code> cu <code>md</code> (total, inclusiv bonus Happy Hour), <code>paid_md</code>, <code>bonus_md</code>, <code>character</code>.</p>
+
     </div><!-- /tab-donatii -->
 
     <button class="save" id="m2v2save" type="submit">💾 Salvează</button>

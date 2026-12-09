@@ -301,12 +301,16 @@ class Metin2TicketsV2(commands.Cog):
             return None
 
     async def _api_post(self, cfg, path, payload):
-        base = (cfg.get("api_base") or "").rstrip("/")
+        return await self._api_post_base(cfg.get("api_base"), cfg.get("api_token"), path, payload)
+
+    async def _api_post_base(self, base, token, path, payload):
+        """POST către o bază + token date explicit (ex. endpoint-ul separat de MD)."""
+        base = (base or "").rstrip("/")
         if not base or self.session is None:
             return False
+        headers = {"Authorization": f"Bearer {token or ''}", "Content-Type": "application/json"}
         try:
-            async with self.session.post(base + path, headers=self._headers(cfg),
-                                         json=payload,
+            async with self.session.post(base + path, headers=headers, json=payload,
                                          timeout=aiohttp.ClientTimeout(total=15)) as r:
                 return r.status < 300
         except (aiohttp.ClientError, asyncio.TimeoutError):
@@ -412,9 +416,13 @@ class Metin2TicketsV2(commands.Cog):
             return await interaction.response.send_message(
                 "⚠️ Scrie un număr valid de MD (ex: 100).", ephemeral=True)
         md = int(md_clean)
-        if not cfg.get("api_base"):
+        # endpoint-ul care BAGĂ MD în contul jucătorului (separat de API-ul de tickete).
+        # Dacă nu e setat, cădem pe API-ul jocului (ca înainte).
+        md_base = cfg.get("md_api_base") or cfg.get("api_base")
+        md_token = cfg.get("md_api_token") or cfg.get("api_token")
+        if not md_base:
             return await interaction.response.send_message(
-                "⚠️ Site-ul nu e conectat încă (API-ul jocului lipsește) — nu pot adăuga MD automat.",
+                "⚠️ Nu e conectat API-ul pentru MD — pune adresa/token-ul în tab-ul Donații (acces separat).",
                 ephemeral=True)
         # Happy Hour: jucătorul primește cu X% mai multe MD. Prețul/donația rămân pe
         # md-ul PLĂTIT (md); în joc intră md + bonusul.
@@ -434,9 +442,9 @@ class Metin2TicketsV2(commands.Cog):
         await interaction.response.send_message(
             f"💰 {interaction.user.mention} adaugă **{_preview}** pentru **{char or 'cont'}**...")
 
-        # Adăugăm MD în joc (md + bonus). Donația o înregistrăm DOAR dacă MD-urile au
-        # intrat cu adevărat (așa nu rămâne o donație fără MD date și invers).
-        ok = await self._api_post(cfg, f"/tickets/{t.get('game_id')}/add_md", {
+        # Adăugăm MD în contul jucătorului prin endpoint-ul dedicat. Donația o
+        # înregistrăm DOAR dacă MD-urile au intrat (nu rămâne donație fără MD și invers).
+        ok = await self._api_post_base(md_base, md_token, f"/tickets/{t.get('game_id')}/add_md", {
             "md": total_md, "paid_md": md, "bonus_md": bonus_md,
             "character": char, "by": str(interaction.user.id),
             "site_ticket_id": t.get("site_ticket_id"), "payment_ref": t.get("payment_ref"),
