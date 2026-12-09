@@ -2385,6 +2385,10 @@ def metin2v2(guild_id):
         elif request.form.get("donation_forum") == "":
             cfg["donation_forum_id"] = cfg.get("donation_forum_id")  # păstrăm
         cfg["donation_role_ids"] = request.form.getlist("donation_roles")
+        # detalii de plată (butoanele Info Revolut / Info IBAN pe donații)
+        cfg["revolut_tag"] = request.form.get("revolut_tag", "").strip() or "@razvanajf5"
+        cfg["iban_name"] = request.form.get("iban_name", "").strip() or "Stoica Razvan"
+        cfg["iban"] = request.form.get("iban", "").strip() or "RO46REVO0000118406265445"
         # legătura cu jocul (același procedeu ca v1)
         cfg["api_base"] = request.form.get("api_base", "").strip()
         token = request.form.get("api_token", "").strip()

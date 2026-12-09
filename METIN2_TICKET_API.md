@@ -274,3 +274,37 @@ Dacă n-o implementezi, butonul doar anunță în fir pe Discord (nu strică nim
 
 Mesajele jucătorului din joc vin tot prin `GET /messages/pending` + `POST /messages/ack`,
 exact ca la v1.
+
+---
+
+## Donații — buton „Adaugă X MD" (v2)
+
+Un ticket de donație (categoria „Donații") poate avea, pe lângă câmpurile normale,
+și câmpuri de donație în `GET /tickets/pending`:
+
+```json
+{
+  "id": "12",
+  "category": "Donații",
+  "title": "[Site] Reîncărcare cont — 50 MD",
+  "description": "...",
+  "character": "ionut26",
+  "md": 50,                      // câte MD/monede a cerut -> apare pe buton „Adaugă 50 MD"
+  "eur": 5.0,                    // opțional
+  "method": "Revolut",          // opțional
+  "site_ticket_id": "3",        // opțional (ex. velon.to/support/3)
+  "payment_ref": "rev-1-..."    // opțional
+}
+```
+
+Când echipa apasă butonul **„💰 Adaugă X MD"**, botul trimite:
+
+```
+POST /tickets/{id}/add_md
+{ "md": 50, "character": "ionut26", "by": "<discord_user_id>",
+  "site_ticket_id": "3", "payment_ref": "rev-1-..." }
+```
+
+Pe partea ta (site/joc): creditezi contul cu `md` monede și întorci **2xx**.
+După 2xx, botul marchează butonul ca „✅ 50 MD adăugate" (ca să nu se dea de două ori).
+Dacă nu întorci 2xx, butonul rămâne activ ca să se poată reîncerca.

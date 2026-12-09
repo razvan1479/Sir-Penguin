@@ -144,6 +144,22 @@
     <p class="hint">Un al doilea canal de tip Forum, privat pe rolurile de mai sus. Îl creează botul, sau îl faci tu manual și-l alegi aici.</p>
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
+      <h3 style="font-size:15px">💶 Detalii de plată (butoane pe ticketele de donații)</h3>
+      <p class="sub">Pe ticketele de donații apar două butoane: <b>💶 Info Revolut (EUR)</b> și <b>🏦 Info IBAN (LEI)</b>. La apăsare, botul trimite datele de plată în tichet și jucătorului în joc. Valorile de aici sunt cele trimise.</p>
+    </div>
+
+    <label>Tag Revolut (pentru EUR)</label>
+    <input type="text" name="revolut_tag" value="{{ cfg.get('revolut_tag','@razvanajf5') }}" placeholder="@razvanajf5">
+    <p class="hint">Apare la butonul „💶 Info Revolut (EUR)".</p>
+
+    <label>Nume titular cont (pentru IBAN / LEI)</label>
+    <input type="text" name="iban_name" value="{{ cfg.get('iban_name','Stoica Razvan') }}" placeholder="Stoica Razvan">
+
+    <label>IBAN (pentru LEI)</label>
+    <input type="text" name="iban" value="{{ cfg.get('iban','RO46REVO0000118406265445') }}" placeholder="RO46REVO0000118406265445">
+    <p class="hint">Numele + IBAN-ul apar la butonul „🏦 Info IBAN (LEI)".</p>
+
+    <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">🔌 Legătura cu jocul (API Metin2)</h3>
       <p class="sub">Același procedeu ca la puntea v1: botul întreabă periodic API-ul tău ce tickete/mesaje noi sunt, creează firele, iar răspunsurile echipei pleacă în joc ca „Suport". Vezi <code>METIN2_TICKET_API.md</code> pentru endpoint-uri.</p>
     </div>
