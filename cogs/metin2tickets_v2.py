@@ -437,10 +437,10 @@ class Metin2TicketsV2(commands.Cog):
             bonus_md = 0
         total_md = md + bonus_md
 
-        # RĂSPUNDEM ÎNTÂI (ca să nu apară «nu a răspuns la timp»)
+        # RĂSPUNDEM ÎNTÂI (ephemeral — doar cel care apasă vede, nu umple tichetul)
         _preview = (f"{md} MD + {bonus_md} bonus = {total_md} MD" if bonus_md else f"{md} MD")
         await interaction.response.send_message(
-            f"💰 {interaction.user.mention} adaugă **{_preview}** pentru **{char or 'cont'}**...")
+            f"💰 Procesez **{_preview}** pentru **{char or 'cont'}**...", ephemeral=True)
 
         # Adăugăm MD în contul jucătorului prin endpoint-ul dedicat. Donația o
         # înregistrăm DOAR dacă MD-urile au intrat (nu rămâne donație fără MD și invers).
@@ -452,7 +452,7 @@ class Metin2TicketsV2(commands.Cog):
         if not ok:
             return await interaction.followup.send(
                 "⚠️ N-am putut adăuga MD în joc (verifică API-ul jocului). "
-                "Donația NU a fost înregistrată. Mai încearcă.")
+                "Donația NU a fost înregistrată. Mai încearcă.", ephemeral=True)
 
         t["md"] = md            # md-ul plătit (pentru preț/donație)
         t["md_bonus"] = bonus_md
@@ -510,8 +510,9 @@ class Metin2TicketsV2(commands.Cog):
         await self._update_embed(thread, t)  # butonul devine „✅ adăugate"
         md_txt = (f"{total_md} MD (**{md}** + **{bonus_md}** bonus Happy Hour {int(hh_pct)}%)"
                   if bonus_md else f"**{md} MD**")
+        # status DOAR pentru cel care a apăsat (ephemeral) — nu mai apare în tichet
         await interaction.followup.send(
-            f"✅ Am adăugat {md_txt} în contul **{char or '—'}**." + rev_line)
+            f"✅ Am adăugat {md_txt} în contul **{char or '—'}**." + rev_line, ephemeral=True)
 
     def _payment_text(self, cfg, kind, fmt="plain"):
         """Textul cu detaliile de plată (euro = Revolut, lei = IBAN, PayPal). Valorile se
