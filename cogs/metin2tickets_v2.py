@@ -513,20 +513,40 @@ class Metin2TicketsV2(commands.Cog):
         await interaction.followup.send(
             f"✅ Am adăugat {md_txt} în contul **{char or '—'}**." + rev_line)
 
-    def _payment_text(self, cfg, kind):
-        """Textul cu detaliile de plată (euro = Revolut, lei = IBAN). Valorile se pot
-        schimba din dashboard; dacă nu-s setate, se folosesc valorile implicite."""
+    def _payment_text(self, cfg, kind, fmt="plain"):
+        """Textul cu detaliile de plată (euro = Revolut, lei = IBAN, PayPal). Valorile se
+        schimbă din dashboard. fmt='discord' pune IBAN-ul într-un bloc de cod (buton de
+        Copy pe telefon) și tag/email în cod inline; fmt='plain' = text curat pentru joc."""
+        md = (fmt == "discord")
+        ic = (lambda v: f"`{v}`") if md else (lambda v: v)          # cod inline
+        tail = ("_După ce plătești, trimite dovada aici (nume cont + oră sau o captură)._"
+                if md else "După ce plătești, trimite dovada aici (nume cont + oră sau o captură).")
+
         if kind == "inforev":
             tag = cfg.get("revolut_tag") or "@razvanajf5"
-            return (f"💶 Plată prin Revolut (EUR)\n"
-                    f"Trimite către: {tag}\n"
-                    f"După ce plătești, trimite dovada aici (nume cont + oră sau o captură).")
+            name = cfg.get("iban_name") or "Stoica Razvan"
+            head = "💶 **Plată prin Revolut (EUR)**" if md else "💶 Plată prin Revolut (EUR)"
+            return "\n".join([head, f"Trimite către: {ic(tag)}", f"Titular cont: {name}", tail])
+
+        if kind == "infopaypal":
+            name = cfg.get("paypal_name") or cfg.get("iban_name") or "Stoica Razvan"
+            email = cfg.get("paypal_email") or ""
+            head = "🅿️ **Plată prin PayPal**" if md else "🅿️ Plată prin PayPal"
+            lines = [head, f"Nume: {name}"]
+            if email:
+                lines.append(f"Email: {ic(email)}")
+            lines.append(tail)
+            return "\n".join(lines)
+
+        # IBAN
         name = cfg.get("iban_name") or "Stoica Razvan"
         iban = cfg.get("iban") or "RO46REVO0000118406265445"
-        return (f"🏦 Plată prin transfer bancar (LEI)\n"
-                f"Nume: {name}\n"
-                f"IBAN: {iban}\n"
-                f"După ce plătești, trimite dovada aici (nume cont + oră sau o captură).")
+        head = "🏦 **Plată prin transfer bancar (LEI)**" if md else "🏦 Plată prin transfer bancar (LEI)"
+        if md:
+            # bloc de cod separat = pe telefon are buton de Copy și copiază doar IBAN-ul
+            return "\n".join([head, f"Nume: {name}", "IBAN (apasă pe el ca să-l copiezi):",
+                              f"```\n{iban}\n```", tail])
+        return "\n".join([head, f"Nume: {name}", f"IBAN: {iban}", tail])
 
     async def _send_to_game(self, guild, t, text):
         """Trimite un răspuns în joc ca «Suport» (anonim), dacă ticketul vine din joc."""
@@ -643,8 +663,10 @@ class Metin2TicketsV2(commands.Cog):
         if t and _is_donation(t):
             v.add_item(discord.ui.Button(label="Rev TAG", emoji="💶",
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:inforev", row=2))
-            v.add_item(discord.ui.Button(label="Info IBAN (LEI)", emoji="🏦",
+            v.add_item(discord.ui.Button(label="Info IBAN", emoji="🏦",
                        style=discord.ButtonStyle.secondary, custom_id="m2v2:infoiban", row=2))
+            v.add_item(discord.ui.Button(label="PayPal", emoji="🅿️",
+                       style=discord.ButtonStyle.secondary, custom_id="m2v2:infopaypal", row=2))
         return v
 
     # ------------------------------------------------- creare ticket
@@ -893,7 +915,7 @@ class Metin2TicketsV2(commands.Cog):
             return await interaction.response.send_modal(
                 AddMdModal(self, interaction.channel, t, md_def, char_def))
 
-        if action in ("inforev", "infoiban"):
+        if action in ("inforev", "infoiban", "infopaypal"):
             if not _is_donation(t):
                 return await interaction.response.send_message(
                     "Butonul ăsta merge doar pe ticketele de donații.", ephemeral=True)
@@ -901,12 +923,10 @@ class Metin2TicketsV2(commands.Cog):
             await interaction.response.send_message(
                 "✅ Am trimis detaliile de plată în tichet (și jucătorului în joc).",
                 ephemeral=True)
-            text = self._payment_text(cfg, action)
-            e = discord.Embed(
-                description=text,
-                color=discord.Color(0x5865F2 if action == "inforev" else 0x2ECC71))
-            await interaction.channel.send(embed=e)
-            await self._send_to_game(guild, t, text)
+            # pe Discord: mesaj normal cu bloc de cod (buton de Copy pe telefon)
+            await interaction.channel.send(self._payment_text(cfg, action, fmt="discord"))
+            # în joc: text simplu, fără backticks
+            await self._send_to_game(guild, t, self._payment_text(cfg, action, fmt="plain"))
             return
 
         if action == "preiau":

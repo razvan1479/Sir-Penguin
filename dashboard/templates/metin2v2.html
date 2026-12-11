@@ -195,19 +195,27 @@
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">💶 Detalii de plată (butoane pe ticketele de donații)</h3>
-      <p class="sub">Pe ticketele de donații apar două butoane: <b>💶 Rev TAG</b> și <b>🏦 Info IBAN (LEI)</b>. La apăsare, botul trimite datele de plată în tichet și jucătorului în joc. Valorile de aici sunt cele trimise.</p>
+      <p class="sub">Pe ticketele de donații apar butoanele: <b>💶 Rev TAG</b>, <b>🏦 Info IBAN</b> și <b>🅿️ PayPal</b>. La apăsare, botul trimite datele de plată în tichet și jucătorului în joc. Valorile de aici sunt cele trimise.</p>
     </div>
 
     <label>Tag Revolut (pentru EUR)</label>
     <input type="text" name="revolut_tag" value="{{ cfg.get('revolut_tag','@razvanajf5') }}" placeholder="@razvanajf5">
-    <p class="hint">Apare la butonul „💶 Rev TAG".</p>
+    <p class="hint">Apare la butonul „💶 Rev TAG", împreună cu numele titularului de mai jos.</p>
 
-    <label>Nume titular cont (pentru IBAN / LEI)</label>
+    <label>Nume titular cont (pentru IBAN și Revolut)</label>
     <input type="text" name="iban_name" value="{{ cfg.get('iban_name','Stoica Razvan') }}" placeholder="Stoica Razvan">
 
     <label>IBAN (pentru LEI)</label>
     <input type="text" name="iban" value="{{ cfg.get('iban','RO46REVO0000118406265445') }}" placeholder="RO46REVO0000118406265445">
-    <p class="hint">Numele + IBAN-ul apar la butonul „🏦 Info IBAN (LEI)".</p>
+    <p class="hint">Numele + IBAN-ul apar la butonul „🏦 Info IBAN".</p>
+
+    <label>Nume PayPal</label>
+    <input type="text" name="paypal_name" value="{{ cfg.get('paypal_name','') }}" placeholder="ex: Stoica Razvan">
+    <p class="hint">Dacă îl lași gol, se folosește numele titularului de mai sus.</p>
+
+    <label>Email PayPal</label>
+    <input type="text" name="paypal_email" value="{{ cfg.get('paypal_email','') }}" placeholder="ex: razvan@email.com">
+    <p class="hint">Numele + emailul apar la butonul „🅿️ PayPal". Lași emailul gol = apare doar numele.</p>
 
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">🔌 Legătura cu site-ul pentru MD (adăugare automată în cont)</h3>
@@ -346,7 +354,7 @@
       <b>Comandă (pentru echipă, pe server):</b><br>
       <code>/ticket nou</code> — deschide manual un ticket (alegi categoria, apoi completezi caracter/nivel/canal/hartă).<br><br>
       <b>Butoanele pe fiecare ticket:</b> 🙋 Preiau · 💬 Răspunde (în joc ca „Suport") · 🚀 Teleport GM · ⬆️ Pentru admin · ✅ Rezolvat.<br>
-      <b>În plus, pe ticketele de donații:</b> 💰 Adaugă MD · 💶 Rev TAG · 🏦 Info IBAN (LEI).
+      <b>În plus, pe ticketele de donații:</b> 💰 Adaugă MD · 💶 Rev TAG · 🏦 Info IBAN · 🅿️ PayPal.
     </p>
   </div>
 

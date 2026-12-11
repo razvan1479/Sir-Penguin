@@ -2392,6 +2392,8 @@ def metin2v2(guild_id):
         cfg["revolut_tag"] = request.form.get("revolut_tag", "").strip() or "@razvanajf5"
         cfg["iban_name"] = request.form.get("iban_name", "").strip() or "Stoica Razvan"
         cfg["iban"] = request.form.get("iban", "").strip() or "RO46REVO0000118406265445"
+        cfg["paypal_name"] = request.form.get("paypal_name", "").strip()
+        cfg["paypal_email"] = request.form.get("paypal_email", "").strip()
         # endpoint separat pentru adăugarea de MD în contul jucătorului
         cfg["md_api_base"] = request.form.get("md_api_base", "").strip()
         md_tok = request.form.get("md_api_token", "").strip()
