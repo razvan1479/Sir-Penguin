@@ -217,6 +217,10 @@
     <input type="text" name="paypal_email" value="{{ cfg.get('paypal_email','') }}" placeholder="ex: razvan@email.com">
     <p class="hint">Numele + emailul apar la butonul „🅿️ PayPal". Lași emailul gol = apare doar numele.</p>
 
+    <label>Referință plată (ce scrie plătitorul)</label>
+    <input type="text" name="pay_reference" value="{{ cfg.get('pay_reference','Donatie Velon') }}" placeholder="ex: Donatie Velon">
+    <p class="hint">Apare la toate butoanele de plată (Revolut, IBAN, PayPal) ca „Referință (scrie la plată): …". Lași gol = nu apare deloc.</p>
+
     <div style="border-top:1px solid var(--glass-border); margin:22px 0 4px; padding-top:18px">
       <h3 style="font-size:15px">🔌 Legătura cu site-ul pentru MD (adăugare automată în cont)</h3>
       <p class="sub">Endpoint-ul care <b>bagă MD-urile în contul jucătorului</b> când apeși „💰 Adaugă MD". E separat de API-ul de tickete (tab-ul Tickete) și de pagina de donații. Dacă le lași goale, botul folosește API-ul jocului de la tab-ul Tickete.</p>

@@ -522,12 +522,21 @@ class Metin2TicketsV2(commands.Cog):
         ic = (lambda v: f"`{v}`") if md else (lambda v: v)          # cod inline
         tail = ("_După ce plătești, trimite dovada aici (nume cont + oră sau o captură)._"
                 if md else "După ce plătești, trimite dovada aici (nume cont + oră sau o captură).")
+        # referința pe care o scrie plătitorul (ex. „Donatie Velon") — opțională
+        ref = (cfg.get("pay_reference") or "").strip()
+        ref_line = f"Referință (scrie la plată): {ic(ref)}" if ref else None
+
+        def _finish(lines):
+            if ref_line:
+                lines.append(ref_line)
+            lines.append(tail)
+            return "\n".join(lines)
 
         if kind == "inforev":
             tag = cfg.get("revolut_tag") or "@razvanajf5"
             name = cfg.get("iban_name") or "Stoica Razvan"
-            head = "💶 **Plată prin Revolut (EUR)**" if md else "💶 Plată prin Revolut (EUR)"
-            return "\n".join([head, f"Trimite către: {ic(tag)}", f"Titular cont: {name}", tail])
+            head = "💶 **Plată prin Revolut**" if md else "💶 Plată prin Revolut"
+            return _finish([head, f"Trimite către: {ic(tag)}", f"Titular cont: {name}"])
 
         if kind == "infopaypal":
             name = cfg.get("paypal_name") or cfg.get("iban_name") or "Stoica Razvan"
@@ -536,8 +545,7 @@ class Metin2TicketsV2(commands.Cog):
             lines = [head, f"Nume: {name}"]
             if email:
                 lines.append(f"Email: {ic(email)}")
-            lines.append(tail)
-            return "\n".join(lines)
+            return _finish(lines)
 
         # IBAN
         name = cfg.get("iban_name") or "Stoica Razvan"
@@ -545,9 +553,9 @@ class Metin2TicketsV2(commands.Cog):
         head = "🏦 **Plată prin transfer bancar (LEI)**" if md else "🏦 Plată prin transfer bancar (LEI)"
         if md:
             # bloc de cod separat = pe telefon are buton de Copy și copiază doar IBAN-ul
-            return "\n".join([head, f"Nume: {name}", "IBAN (apasă pe el ca să-l copiezi):",
-                              f"```\n{iban}\n```", tail])
-        return "\n".join([head, f"Nume: {name}", f"IBAN: {iban}", tail])
+            return _finish([head, f"Nume: {name}", "IBAN (apasă pe el ca să-l copiezi):",
+                            f"```\n{iban}\n```"])
+        return _finish([head, f"Nume: {name}", f"IBAN: {iban}"])
 
     async def _send_to_game(self, guild, t, text):
         """Trimite un răspuns în joc ca «Suport» (anonim), dacă ticketul vine din joc."""
@@ -891,16 +899,6 @@ class Metin2TicketsV2(commands.Cog):
                 "Nu ai acces la acest ticket.", ephemeral=True)
 
         if action == "raspunde":
-            claimer = t.get("claimed_by")
-            allowed = {str(x) for x in (t.get("allowed_ids") or [])}
-            if claimer:
-                allowed.add(str(claimer))
-            if claimer and not _is_admin_member(interaction.user, cfg) \
-                    and str(interaction.user.id) not in allowed:
-                return await interaction.response.send_message(
-                    f"🔒 Ticketul e preluat de <@{claimer}>. Doar el sau un admin poate "
-                    f"răspunde. Roagă-l să te menționeze dacă e nevoie de tine.",
-                    ephemeral=True)
             return await interaction.response.send_modal(ReplyModal(self, interaction.channel))
 
         if action == "addmd":
@@ -936,10 +934,8 @@ class Metin2TicketsV2(commands.Cog):
                     f"Ticketul e deja preluat de <@{t['claimed_by']}>.", ephemeral=True)
             # RĂSPUNDEM ÎNTÂI (ca să nu apară «nu a răspuns la timp»)
             await interaction.response.send_message(
-                f"🙋 {interaction.user.mention} a preluat ticketul. De acum doar el "
-                f"(sau un admin) poate răspunde. Ca să aducă pe altcineva, îl menționează aici.")
+                f"🙋 {interaction.user.mention} a preluat ticketul.")
             t["claimed_by"] = str(interaction.user.id)
-            t["allowed_ids"] = [str(interaction.user.id)]  # doar el poate scrie
             t["status"] = "preluat"
             tickets[tid] = t
             _set_tickets(guild.id, tickets)
@@ -1013,7 +1009,7 @@ class Metin2TicketsV2(commands.Cog):
                 pass
             return
 
-    # ---------------------- staff scrie în fir: blocaj pe cel care a preluat
+    # ---------------------- staff scrie în fir -> pleacă în joc ca «Suport»
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot or not message.guild:
@@ -1028,58 +1024,7 @@ class Metin2TicketsV2(commands.Cog):
         if not _is_ticket_staff(message.author, cfg, t):
             return
 
-        claimer = t.get("claimed_by")
-        is_admin = _is_admin_member(message.author, cfg)
-        allowed = {str(x) for x in (t.get("allowed_ids") or [])}
-        if claimer:
-            allowed.add(str(claimer))
-
-        # cine are voie să scrie:
-        #  - dacă ticketul NU e preluat încă -> oricine din echipă
-        #  - dacă e preluat -> doar cel care l-a preluat, adminii, și cei tăgați
-        author_ok = (not claimer) or is_admin or (str(message.author.id) in allowed)
-
-        if not author_ok:
-            # alt helper care nu e pe ticket -> îi ștergem mesajul și îl anunțăm
-            try:
-                await message.delete()
-            except (discord.Forbidden, discord.NotFound):
-                pass
-            try:
-                await message.channel.send(
-                    f"🔒 Ticketul e preluat de <@{claimer}>. Doar el (sau un admin) poate "
-                    f"răspunde. Dacă e nevoie de tine, roagă-l să te menționeze aici.",
-                    delete_after=8,
-                    allowed_mentions=discord.AllowedMentions.none())
-            except discord.HTTPException:
-                pass
-            return
-
-        # autor permis: dacă a dat tag altor helperi -> le dăm și lor dreptul
-        if claimer:
-            newly = []
-            for uid in getattr(message, "raw_mentions", []):
-                if str(uid) == str(claimer) or str(uid) in allowed:
-                    continue
-                m = message.guild.get_member(uid)
-                if m and _is_staff(m, cfg):
-                    newly.append(str(uid))
-            if newly:
-                al = list(t.get("allowed_ids") or [])
-                for x in newly:
-                    if x not in al:
-                        al.append(x)
-                t["allowed_ids"] = al
-                tickets[str(message.channel.id)] = t
-                _set_tickets(message.guild.id, tickets)
-                try:
-                    await message.channel.send(
-                        "✅ " + ", ".join(f"<@{x}>" for x in newly)
-                        + " au voie să scrie acum pe acest ticket.",
-                        allowed_mentions=discord.AllowedMentions(users=True))
-                except discord.HTTPException:
-                    pass
-
+        # oricine din echipă poate scrie pe ticket (preluarea e doar un marcaj, nu blochează)
         if message.content.strip():
             # notița „trimis în joc ca Suport" — DOAR o dată pe fir, nu la fiecare mesaj
             if cfg.get("game_note", True) and not t.get("note_shown"):
