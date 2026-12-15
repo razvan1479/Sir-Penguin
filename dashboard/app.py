@@ -1011,11 +1011,15 @@ def giveaway(guild_id):
             end_str = _dt.datetime.fromtimestamp(gw.get("end_ts", 0), _tz).strftime("%d.%m %H:%M")
         except (ValueError, OSError, TypeError):
             end_str = "—"
+        _gnames = gw.get("names", {}) or {}
+        _parts = gw.get("participants", []) or []
+        _plist = sorted((_gnames.get(str(uid)) or f"ID {uid}") for uid in _parts)
         active_list.append({
             "mid": mid,
             "prize": gw.get("prize", "Premiu"),
             "winners": gw.get("winners", 1),
-            "participants": len(gw.get("participants", [])),
+            "participants": len(_parts),
+            "participant_names": _plist,
             "end_str": end_str,
             "channel_id": gw.get("channel_id"),
             "channel_name": _chan_names.get(str(gw.get("channel_id"))),

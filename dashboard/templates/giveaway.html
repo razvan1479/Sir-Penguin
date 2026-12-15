@@ -99,6 +99,18 @@
             <input type="hidden" name="mid" value="{{ g.mid }}">
             <button type="submit" style="background:rgba(244,63,94,.15);color:#fb7185;border:1px solid rgba(244,63,94,.35);border-radius:9px;padding:9px 16px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">🗑️ Șterge</button>
           </form>
+          {% if g.participant_names %}
+          <details style="flex-basis:100%;margin-top:2px">
+            <summary style="cursor:pointer;color:var(--muted);font-size:12.5px;user-select:none">👥 Vezi cei {{ g.participants }} participanți</summary>
+            <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
+              {% for nume in g.participant_names %}
+              <span style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:4px 9px;font-size:12.5px">{{ nume }}</span>
+              {% endfor %}
+            </div>
+          </details>
+          {% elif g.participants %}
+          <div style="flex-basis:100%;color:var(--muted);font-size:12px">👥 {{ g.participants }} participanți (numele apar pe măsură ce se înscriu oameni după update)</div>
+          {% endif %}
         </div>
         {% endfor %}
       </div>

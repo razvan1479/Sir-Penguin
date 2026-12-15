@@ -137,14 +137,19 @@ class GiveawayView(discord.ui.View):
                     ephemeral=True)
 
         parts = set(gw.get("participants", []))
-        if interaction.user.id in parts:
-            parts.discard(interaction.user.id)
+        names = dict(gw.get("names", {}))   # {str(id): nume afisat} — ca sa le vezi in dashboard
+        uid = interaction.user.id
+        if uid in parts:
+            parts.discard(uid)
+            names.pop(str(uid), None)
             msg = "Ai iesit din giveaway."
         else:
-            parts.add(interaction.user.id)
+            parts.add(uid)
+            names[str(uid)] = interaction.user.display_name
             msg = f"Participi! 🎉 ({len(parts)} participanti)"
 
         gw["participants"] = list(parts)
+        gw["names"] = names
         active[mid] = gw
         data["active"] = active
         storage.set(gid, "giveaways", data)
