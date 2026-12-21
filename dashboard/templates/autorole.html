@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Rol automat la intrare · {{ meta.get('name','Server') }}{% endblock %}
+
+{% block extra_style %}
+    .panel { background:var(--card); border-radius:14px; padding:22px; max-width:640px; }
+    label { display:block; font-weight:600; margin:18px 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
+    label:first-of-type { margin-top:0; }
+    .toggle { display:flex; align-items:center; gap:10px; margin:4px 0; cursor:pointer; }
+    .toggle input { width:18px; height:18px; accent-color:var(--accent); }
+    .toggle span { font-weight:600; font-size:14px; }
+    .hint { color:var(--muted); font-size:12px; margin-top:6px; }
+    .picklist { max-height:300px; overflow-y:auto; background:var(--input); border-radius:10px; padding:6px; }
+    .picklist label { display:flex; align-items:center; gap:10px; margin:0; padding:9px 10px; border-radius:7px; cursor:pointer; text-transform:none; letter-spacing:0; font-size:14px; color:var(--text); font-weight:500; }
+    .picklist label:hover { background:rgba(255,255,255,.04); }
+    .picklist input { width:16px; height:16px; accent-color:var(--accent); flex:none; }
+    button.save { background:var(--accent); color:#fff; border:none; padding:13px 26px; border-radius:8px; font-weight:600; cursor:pointer; font-size:15px; margin-top:24px; width:100%; }
+    .empty { background:var(--input); border-radius:10px; padding:20px; color:var(--muted); text-align:center; }
+    .note { background:rgba(240,178,50,.08); border:1px solid rgba(240,178,50,.25); border-radius:10px; padding:12px 15px; font-size:12.5px; color:#f0b232; line-height:1.6; margin-top:16px; }
+{% endblock %}
+
+{% block content %}
+  {% if saved %}<div class="saved">✓ Salvat! De acum, cine intră pe server primește rolurile alese.</div>{% endif %}
+
+  <div class="panel" style="margin-bottom:16px;max-width:640px">
+    <h2 style="margin:0 0 6px;font-size:18px">🎭 Rol automat la intrare</h2>
+    <p class="hint" style="margin-top:0">Oricine intră pe server primește automat rolul (sau rolurile) alese aici. Bun pentru un rol de „Membru", acces la canale, culoare etc.</p>
+  </div>
+
+  {% if not roles %}
+    <div class="empty">
+      Botul nu a sincronizat încă rolurile acestui server.<br>
+      Asigură-te că botul e online, apoi reîncarcă pagina.
+    </div>
+  {% else %}
+  <form class="panel" method="POST">
+    <label class="toggle">
+      <input type="checkbox" name="enabled" {% if cfg.get('enabled') %}checked{% endif %}>
+      <span>Activează rolul automat la intrare</span>
+    </label>
+
+    <label>Rolurile date automat</label>
+    <div class="picklist">
+      {% for r in roles %}
+        {% if r.assignable %}
+        <label>
+          <input type="checkbox" name="role_ids" value="{{ r.id }}" {% if r.id|string in selected %}checked{% endif %}>
+          <span>{{ r.name }}</span>
+        </label>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <p class="hint">Bifează unul sau mai multe roluri. Poți alege unul singur (ex. „Membru") sau mai multe deodată.</p>
+
+    <label class="toggle" style="margin-top:18px">
+      <input type="checkbox" name="skip_bots" {% if cfg.get('skip_bots', True) %}checked{% endif %}>
+      <span>Nu da rolurile și boților (recomandat)</span>
+    </label>
+
+    <div class="note">
+      ⚠️ Ca să funcționeze, botul are nevoie de permisiunea <b>Gestionează roluri</b>, iar rolul botului trebuie să fie <b>mai sus</b> decât rolurile alese aici (în Setări server → Roluri). Altfel Discord nu-l lasă să le dea.
+    </div>
+
+    <button class="save" type="submit">💾 Salvează</button>
+  </form>
+  {% endif %}
+{% endblock %}

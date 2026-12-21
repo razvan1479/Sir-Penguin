@@ -522,14 +522,16 @@ class Metin2TicketsV2(commands.Cog):
         ic = (lambda v: f"`{v}`") if md else (lambda v: v)          # cod inline
         tail = ("_După ce plătești, trimite dovada aici (nume cont + oră sau o captură)._"
                 if md else "După ce plătești, trimite dovada aici (nume cont + oră sau o captură).")
-        # referința pe care o scrie plătitorul (ex. „Donatie Velon") — opțională
-        ref = (cfg.get("pay_reference") or "").strip()
-        ref_line = f"Referință (scrie la plată): {ic(ref)}" if ref else None
+        # referința pe care o scrie plătitorul (ex. „Velon Gift") — după rândul de dovadă,
+        # cu scris îngroșat pe Discord
+        ref = (cfg.get("pay_reference") or "Velon Gift/Cadou").strip()
+        ref_line = (f"La referință trece te rog *{ref}*" if md
+                    else f"La referință trece te rog {ref}") if ref else None
 
         def _finish(lines):
+            lines.append(tail)
             if ref_line:
                 lines.append(ref_line)
-            lines.append(tail)
             return "\n".join(lines)
 
         if kind == "inforev":

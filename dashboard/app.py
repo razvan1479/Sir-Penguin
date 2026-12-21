@@ -1302,6 +1302,28 @@ def massrole(guild_id):
                            section="massrole", sent=request.args.get("sent"))
 
 
+@app.route("/autorole/<guild_id>", methods=["GET", "POST"])
+@guild_required
+def autorole(guild_id):
+    gid = int(guild_id)
+    if request.method == "POST":
+        cfg = storage.get(gid, "autorole", {}) or {}
+        cfg["enabled"] = request.form.get("enabled") == "on"
+        cfg["skip_bots"] = request.form.get("skip_bots") == "on"
+        cfg["role_ids"] = request.form.getlist("role_ids")
+        cfg.pop("role_id", None)   # curatam cheia veche daca exista
+        storage.set(gid, "autorole", cfg)
+        return redirect(url_for("autorole", guild_id=guild_id, saved=1))
+
+    roles = storage.get(gid, "roles", {}) or {}
+    cfg = storage.get(gid, "autorole", {}) or {}
+    sel = {str(x) for x in (cfg.get("role_ids") or ([cfg["role_id"]] if cfg.get("role_id") else []))}
+    return render_template("autorole.html", guild_id=guild_id,
+                           roles=roles.get("list", []), cfg=cfg, selected=sel,
+                           meta=storage.get(gid, "meta", {}),
+                           section="autorole", saved=request.args.get("saved"))
+
+
 @app.route("/contest/<guild_id>", methods=["GET", "POST"])
 @guild_required
 def contest(guild_id):
