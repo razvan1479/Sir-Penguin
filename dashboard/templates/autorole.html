@@ -40,16 +40,21 @@
 
     <label>Rolurile date automat</label>
     <div class="picklist">
+      {% set ns = namespace(count=0) %}
       {% for r in roles %}
-        {% if r.assignable %}
-        <label>
-          <input type="checkbox" name="role_ids" value="{{ r.id }}" {% if r.id|string in selected %}checked{% endif %}>
-          <span>{{ r.name }}</span>
-        </label>
+        {% if not r.default and not r.managed %}
+          {% set ns.count = ns.count + 1 %}
+          <label{% if not r.assignable %} style="opacity:.8"{% endif %}>
+            <input type="checkbox" name="role_ids" value="{{ r.id }}" {% if r.id|string in selected %}checked{% endif %}>
+            <span>{{ r.name }}{% if not r.assignable %} <span style="color:#f0b232;font-size:11px;white-space:nowrap">⚠️ mută botul mai sus</span>{% endif %}</span>
+          </label>
         {% endif %}
       {% endfor %}
+      {% if ns.count == 0 %}
+        <div style="padding:14px;color:var(--muted);font-size:13px">Serverul n-are încă roluri de ales. Creează un rol în Discord (Setări server → Roluri), apoi reîncarcă pagina.</div>
+      {% endif %}
     </div>
-    <p class="hint">Bifează unul sau mai multe roluri. Poți alege unul singur (ex. „Membru") sau mai multe deodată.</p>
+    <p class="hint">Bifează unul sau mai multe roluri (ex. „Membru"). Un rol marcat cu „⚠️ mută botul mai sus" e deasupra botului — îl poți bifa oricum, dar botul îl va da abia după ce muți rolul botului peste el în Setări server → Roluri.</p>
 
     <label class="toggle" style="margin-top:18px">
       <input type="checkbox" name="skip_bots" {% if cfg.get('skip_bots', True) %}checked{% endif %}>
