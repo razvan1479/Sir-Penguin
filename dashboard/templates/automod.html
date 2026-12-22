@@ -201,6 +201,93 @@
 
   <div class="panel">
     <div class="panel-head">
+      <h3>🖼️ Anti-poze
+        {% if images.get('enabled') %}<span class="badge on">PORNIT</span>{% else %}<span class="badge off">OPRIT</span>{% endif %}
+      </h3>
+      <p class="sub">Pe canalele alese, dacă cineva pune o poză/imagine i se șterge automat. Dacă repetă de X ori în Y minute, primește mute pe durata aleasă de tine. Se aplică doar membrilor cu rolurile alese.</p>
+    </div>
+    <div class="panel-body">
+      <form method="POST">
+        <input type="hidden" name="action" value="image_settings">
+        <div class="toggle">
+          <input type="checkbox" name="images_enabled" id="imen" {% if images.get('enabled') %}checked{% endif %}>
+          <div><b>Activează anti-poze</b><br><span class="sub">Cât e oprit, pozele nu sunt atinse.</span></div>
+        </div>
+
+        <div class="field">
+          <label>📍 Canale verificate (poți alege mai multe)</label>
+          {% if text_channels %}
+          <div class="picklist">
+            {% for ch in text_channels %}
+            <label><input type="checkbox" name="image_channels" value="{{ ch.id }}"
+              {% if ch.id|string in (images.get('channel_ids') or [])|map('string')|list %}checked{% endif %}>
+              #{{ ch.name }}</label>
+            {% endfor %}
+          </div>
+          {% else %}<p class="sub">Nu am găsit canale text.</p>{% endif %}
+        </div>
+
+        <div class="field">
+          <label>👥 Roluri vizate (se aplică DOAR acestor roluri)</label>
+          {% if roles %}
+          <div class="picklist">
+            {% for r in roles %}
+            <label><input type="checkbox" name="image_roles" value="{{ r.id }}"
+              {% if r.id|string in (images.get('role_ids') or [])|map('string')|list %}checked{% endif %}>
+              <span class="rdot" style="background:{{ r.color or '#99aab5' }}"></span>{{ r.name }}</label>
+            {% endfor %}
+          </div>
+          {% else %}<p class="sub">Nu am găsit roluri.</p>{% endif %}
+          <p class="sub" style="margin-top:9px">💡 Dacă nu bifezi niciun rol, regula se aplică <b>tuturor</b> (fără Administratori).</p>
+        </div>
+
+        <div class="grid3">
+          <div class="field">
+            <label>🔢 Câte poze</label>
+            <input type="text" name="im_threshold" value="{{ images.get('threshold', 3) }}" placeholder="3">
+          </div>
+          <div class="field">
+            <label>⏱️ În câte minute</label>
+            <input type="text" name="im_window_minutes" value="{{ images.get('window_minutes', 5) }}" placeholder="5">
+          </div>
+          <div class="field">
+            <label>🔇 Mute (minute)</label>
+            <input type="text" name="im_mute_minutes" value="{{ images.get('mute_minutes', 5) }}" placeholder="5">
+          </div>
+        </div>
+        <p class="sub" style="margin:0 0 14px">Exemplu: 3 poze în 5 minute → mute 5 minute. Primele poze se șterg oricum; mute-ul vine la a treia.</p>
+
+        <div class="toggle">
+          <input type="checkbox" name="im_warn_enabled" id="imwarnen" {% if images.get('warn_enabled') %}checked{% endif %}>
+          <div><b>Trimite un avertisment la ștergere</b><br><span class="sub">Îl anunță că dacă repetă primește mute.</span></div>
+        </div>
+
+        <div class="field">
+          <label>📨 Cum ajunge avertismentul</label>
+          <select name="im_warn_mode">
+            <option value="channel" {% if images.get('warn_mode','channel') != 'dm' %}selected{% endif %}>În canal — îl menționează doar pe el, dispare singur după câteva secunde</option>
+            <option value="dm" {% if images.get('warn_mode') == 'dm' %}selected{% endif %}>DM privat — doar el vede (nu merge dacă are DM-urile închise)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>✏️ Textul avertismentului (gol = cel implicit)</label>
+          <textarea name="im_warn_text" placeholder="⚠️ {user}, pozele nu sunt permise aici. Dacă mai încerci, primești mute automat {mute} minute.">{{ images.get('warn_text','') }}</textarea>
+          <p class="sub" style="margin-top:8px">Poți folosi <code>{user}</code> = îl menționează, <code>{mute}</code> = durata mute-ului (minutele de mai sus).</p>
+        </div>
+
+        <div class="field">
+          <label>⏳ În canal: după câte secunde dispare mesajul</label>
+          <input type="text" name="im_warn_delete_seconds" value="{{ images.get('warn_delete_seconds', 8) }}" placeholder="8">
+        </div>
+
+        <button class="save" type="submit">💾 Salvează</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
       <h3>🙅 Persoane protejate de menționat
         {% if mentions.get('enabled') %}<span class="badge on">PORNIT</span>{% else %}<span class="badge off">OPRIT</span>{% endif %}
       </h3>

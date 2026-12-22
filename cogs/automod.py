@@ -62,6 +62,23 @@ _LEET = str.maketrans({
 })
 
 
+# Extensii de imagine (pentru cazul in care Discord nu trimite content_type)
+_IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif",
+            ".heic", ".heif", ".jfif", ".avif", ".apng")
+
+
+def _has_image(message) -> bool:
+    """True daca mesajul contine o poza (fisier atasat de tip imagine)."""
+    for a in getattr(message, "attachments", []) or []:
+        ct = (getattr(a, "content_type", "") or "").lower()
+        if ct.startswith("image/"):
+            return True
+        fn = (getattr(a, "filename", "") or "").lower()
+        if fn.endswith(_IMG_EXT):
+            return True
+    return False
+
+
 def _normalize(text: str) -> str:
     """Litere mici + inlocuiri leetspeak + scoate tot ce nu e litera/cifra
     (spatii, cratime, puncte etc, des folosite ca sa desparta literele unui
@@ -95,6 +112,8 @@ class AutoMod(commands.Cog):
         self._link_hits: dict = {}
         # la fel, dar pentru incercarile de a mentiona persoane protejate
         self._mention_hits: dict = {}
+        # la fel, dar pentru pozele/imaginile sterse
+        self._image_hits: dict = {}
 
     # ---------------------------------------------------- filtru de LINKURI
     async def _maybe_filter_links(self, message: discord.Message) -> bool:
@@ -186,9 +205,94 @@ class AutoMod(commands.Cog):
         except discord.HTTPException:
             pass
 
+    # ---------------------------------------------------- filtru de POZE/IMAGINI
+    async def _maybe_filter_images(self, message: discord.Message) -> bool:
+        """Sterge mesajele care contin poze/imagini pe canalele si rolurile alese.
+        Returneaza True daca a tratat mesajul (l-a sters). Altfel False."""
+        cfg = _cfg(message.guild.id)
+        im = cfg.get("images") or {}
+        if not im.get("enabled"):
+            return False
+
+        channel_ids = {str(c) for c in (im.get("channel_ids") or [])}
+        if str(message.channel.id) not in channel_ids:
+            return False  # nu e un canal vizat
+
+        member = message.author
+        if _is_admin(member):
+            return False  # Administratorii sunt mereu scutiti
+
+        role_ids = {str(r) for r in (im.get("role_ids") or [])}
+        if role_ids:
+            member_roles = {str(r.id) for r in getattr(member, "roles", [])}
+            if not (role_ids & member_roles):
+                return False  # nu are niciun rol vizat -> il lasam in pace
+
+        if not _has_image(message):
+            return False  # nu contine nicio poza
+
+        # 1) stergem mesajul cu poza
+        try:
+            await message.delete()
+        except discord.Forbidden:
+            return False  # fara Manage Messages -> nu putem face nimic sigur
+        except discord.NotFound:
+            pass  # deja sters
+
+        # 2) numaram incalcarile in fereastra de timp
+        threshold = max(1, int(im.get("threshold", 3)))
+        window = max(1, int(im.get("window_minutes", 5))) * 60
+        now = time.time()
+        key = (message.guild.id, member.id)
+        hits = [t for t in self._image_hits.get(key, []) if now - t < window]
+        hits.append(now)
+        self._image_hits[key] = hits
+        self._prune_hits(now)
+
+        # 3) daca a atins pragul -> mute pe durata aleasa
+        mins = max(1, int(im.get("mute_minutes", 5)))
+        if len(hits) >= threshold:
+            self._image_hits[key] = []  # resetam dupa ce dam mute
+            until = discord.utils.utcnow() + datetime.timedelta(minutes=mins)
+            current_until = getattr(member, "timed_out_until", None)
+            if current_until is None or current_until < until:
+                try:
+                    await member.timeout(until, reason="Spam poze (automod)")
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+        else:
+            await self._send_image_warning(message, member, im, mins)
+        return True
+
+    async def _send_image_warning(self, message, member, im, mute_minutes):
+        """Avertisment cand i se sterge o poza (inainte de a primi mute).
+        mod 'channel' = mesaj scurt in canal care-l mentioneaza, auto-sters;
+        mod 'dm' = mesaj privat. Gol/oprit = nu trimite nimic."""
+        if not im.get("warn_enabled"):
+            return
+        default_text = ("⚠️ {user}, pozele nu sunt permise aici. "
+                        "Dacă mai încerci, primești mute automat {mute} minute.")
+        text = (im.get("warn_text") or default_text)
+        text = text.replace("{user}", member.mention).replace("{mute}", str(mute_minutes))
+
+        if im.get("warn_mode") == "dm":
+            try:
+                await member.send(text)
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+            return
+
+        secs = max(1, min(int(im.get("warn_delete_seconds", 8)), 60))
+        try:
+            await message.channel.send(
+                text, allowed_mentions=discord.AllowedMentions(users=True),
+                delete_after=secs)
+        except discord.HTTPException:
+            pass
+
     def _prune_hits(self, now: float):
         """Scoate intrarile vechi ca sa nu creasca memoria (rar, doar cand e cazul)."""
-        for d in (self._link_hits, self._mention_hits):
+        for d in (self._link_hits, self._mention_hits, self._image_hits):
             if len(d) < 500:
                 continue
             for k in list(d.keys()):
@@ -310,6 +414,10 @@ class AutoMod(commands.Cog):
 
         # intai filtrul de linkuri; daca a sters mesajul, ne oprim aici
         if await self._maybe_filter_links(message):
+            return
+
+        # apoi filtrul de poze; daca a sters mesajul, ne oprim aici
+        if await self._maybe_filter_images(message):
             return
 
         # apoi protectia la mentiuni; daca a sters mesajul, ne oprim aici

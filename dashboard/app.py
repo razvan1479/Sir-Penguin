@@ -1704,6 +1704,25 @@ def automod_page(guild_id):
             lk["warn_delete_seconds"] = max(1, min(ws or 8, 60))
             cfg["links"] = lk
             storage.set(gid, "automod", cfg)
+        elif action == "image_settings":
+            im = cfg.get("images") or {}
+            im["enabled"] = request.form.get("images_enabled") == "on"
+            im["channel_ids"] = request.form.getlist("image_channels")  # multi
+            im["role_ids"] = request.form.getlist("image_roles")        # multi
+            th = _to_int(request.form.get("im_threshold", ""))
+            im["threshold"] = max(1, min(th or 3, 50))
+            wm = _to_int(request.form.get("im_window_minutes", ""))
+            im["window_minutes"] = max(1, min(wm or 5, 1440))
+            mm = _to_int(request.form.get("im_mute_minutes", ""))
+            im["mute_minutes"] = max(1, min(mm or 5, 40320))  # Discord: max 28 zile
+            im["warn_enabled"] = request.form.get("im_warn_enabled") == "on"
+            wmode = request.form.get("im_warn_mode", "channel")
+            im["warn_mode"] = "dm" if wmode == "dm" else "channel"
+            im["warn_text"] = request.form.get("im_warn_text", "").strip()
+            ws = _to_int(request.form.get("im_warn_delete_seconds", ""))
+            im["warn_delete_seconds"] = max(1, min(ws or 8, 60))
+            cfg["images"] = im
+            storage.set(gid, "automod", cfg)
         elif action == "mention_settings":
             import re as _re
             mn = cfg.get("mentions") or {}
@@ -1749,6 +1768,7 @@ def automod_page(guild_id):
                            text_channels=channels.get("texts", []),
                            roles=roles.get("list", []),
                            links=cfg.get("links") or {},
+                           images=cfg.get("images") or {},
                            mentions=cfg.get("mentions") or {},
                            words=cfg.get("banned_words") or [],
                            timed_out=timed_out,
