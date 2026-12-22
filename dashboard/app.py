@@ -1766,6 +1766,7 @@ def automod_page(guild_id):
     timed_out = _list_timed_out(gid)  # None = botul indisponibil; [] = nimeni
     return render_template("automod.html", guild_id=guild_id, cfg=cfg,
                            text_channels=channels.get("texts", []),
+                           voice_channels=channels.get("voices", []),
                            roles=roles.get("list", []),
                            links=cfg.get("links") or {},
                            images=cfg.get("images") or {},

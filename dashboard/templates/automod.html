@@ -129,15 +129,20 @@
 
         <div class="field">
           <label>📍 Canale verificate (poți alege mai multe)</label>
-          {% if text_channels %}
+          {% if text_channels or voice_channels %}
           <div class="picklist">
             {% for ch in text_channels %}
             <label><input type="checkbox" name="link_channels" value="{{ ch.id }}"
               {% if ch.id|string in (links.get('channel_ids') or [])|map('string')|list %}checked{% endif %}>
               #{{ ch.name }}</label>
             {% endfor %}
+            {% for ch in voice_channels %}
+            <label><input type="checkbox" name="link_channels" value="{{ ch.id }}"
+              {% if ch.id|string in (links.get('channel_ids') or [])|map('string')|list %}checked{% endif %}>
+              🔊 {{ ch.name }} <span class="sub">(chat voce)</span></label>
+            {% endfor %}
           </div>
-          {% else %}<p class="sub">Nu am găsit canale text.</p>{% endif %}
+          {% else %}<p class="sub">Nu am găsit canale.</p>{% endif %}
         </div>
 
         <div class="field">
@@ -216,15 +221,20 @@
 
         <div class="field">
           <label>📍 Canale verificate (poți alege mai multe)</label>
-          {% if text_channels %}
+          {% if text_channels or voice_channels %}
           <div class="picklist">
             {% for ch in text_channels %}
             <label><input type="checkbox" name="image_channels" value="{{ ch.id }}"
               {% if ch.id|string in (images.get('channel_ids') or [])|map('string')|list %}checked{% endif %}>
               #{{ ch.name }}</label>
             {% endfor %}
+            {% for ch in voice_channels %}
+            <label><input type="checkbox" name="image_channels" value="{{ ch.id }}"
+              {% if ch.id|string in (images.get('channel_ids') or [])|map('string')|list %}checked{% endif %}>
+              🔊 {{ ch.name }} <span class="sub">(chat voce)</span></label>
+            {% endfor %}
           </div>
-          {% else %}<p class="sub">Nu am găsit canale text.</p>{% endif %}
+          {% else %}<p class="sub">Nu am găsit canale.</p>{% endif %}
         </div>
 
         <div class="field">
