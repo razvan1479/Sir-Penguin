@@ -43,10 +43,26 @@
   .pick-item .u { color:var(--muted); font-size:12px; }
   .pick-item .muted-note { color:var(--muted); font-size:13px; padding:8px 10px; }
   .chip img { width:20px; height:20px; border-radius:50%; margin-right:2px; }
+  .tabbar { display:flex; gap:8px; margin-bottom:22px; flex-wrap:wrap; }
+  .tabbtn { background:var(--input); color:var(--muted); border:1px solid var(--glass-border); padding:11px 16px; border-radius:10px; font-weight:600; cursor:pointer; font-size:13.5px; font-family:inherit; }
+  .tabbtn:hover { color:var(--text); }
+  .tabbtn.active { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; border-color:transparent; }
+  .tabpane { display:none; }
+  .tabpane.active { display:block; }
 {% endblock %}
 
 {% block content %}
   {% if saved %}<div class="saved">✅ Salvat!</div>{% endif %}
+
+  <div class="tabbar">
+    <button type="button" class="tabbtn active" data-tab="cuvinte">🛡️ Cuvinte</button>
+    <button type="button" class="tabbtn" data-tab="link">🔗 Anti-link</button>
+    <button type="button" class="tabbtn" data-tab="poze">🖼️ Anti-poze</button>
+    <button type="button" class="tabbtn" data-tab="mentiuni">🙅 Mențiuni</button>
+    <button type="button" class="tabbtn" data-tab="timeout">🔇 Timeout</button>
+  </div>
+
+  <div class="tabpane active" id="tab-cuvinte">
 
   <div class="panel">
     <div class="panel-head">
@@ -111,6 +127,9 @@
       </form>
     </div>
   </div>
+
+  </div><!-- /tab-cuvinte -->
+  <div class="tabpane" id="tab-link">
 
   <div class="panel">
     <div class="panel-head">
@@ -204,6 +223,9 @@
     </div>
   </div>
 
+  </div><!-- /tab-link -->
+  <div class="tabpane" id="tab-poze">
+
   <div class="panel">
     <div class="panel-head">
       <h3>🖼️ Anti-poze
@@ -295,6 +317,9 @@
       </form>
     </div>
   </div>
+
+  </div><!-- /tab-poze -->
+  <div class="tabpane" id="tab-mentiuni">
 
   <div class="panel">
     <div class="panel-head">
@@ -416,6 +441,9 @@
     </div>
   </div>
 
+  </div><!-- /tab-mentiuni -->
+  <div class="tabpane" id="tab-timeout">
+
   <div class="panel">
     <div class="panel-head">
       <h3>🔇 Persoane cu timeout
@@ -449,6 +477,26 @@
       {% endif %}
     </div>
   </div>
+
+  </div><!-- /tab-timeout -->
+
+  <script>
+  (function(){
+    var btns = document.querySelectorAll('.tabbar .tabbtn');
+    var panes = document.querySelectorAll('.tabpane');
+    var KEY = 'automod_tab';
+    function activate(tab){
+      if(!document.getElementById('tab-'+tab)) tab = 'cuvinte';
+      btns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-tab')===tab); });
+      panes.forEach(function(p){ p.classList.remove('active'); });
+      document.getElementById('tab-'+tab).classList.add('active');
+      try{ sessionStorage.setItem(KEY, tab); }catch(e){}
+    }
+    btns.forEach(function(b){ b.addEventListener('click', function(){ activate(b.getAttribute('data-tab')); }); });
+    var s; try{ s = sessionStorage.getItem(KEY); }catch(e){}
+    if(s) activate(s);
+  })();
+  </script>
 
   <script>
     // afiseaza "expira in X" pe fusul userului, prietenos
